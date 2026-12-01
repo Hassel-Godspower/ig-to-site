@@ -6,6 +6,7 @@ import { generateSite } from "@/lib/generateSite";
 import { saveSiteFiles, saveSiteFile } from "@/lib/siteStore";
 import type { InstagramProfile } from "@/lib/parseInstagramExport";
 import { enrichFromHandle } from "@/lib/instagramEnrich";
+import { enrichViaSocialIntelligence } from "@/lib/instagramEnrich.local-patch";
 
 const NICHES = NICHE_BLUEPRINTS.map((b) => b.id) as readonly NicheId[];
 const NICHES_SET = new Set<string>(NICHES as unknown as string[]);
@@ -46,22 +47,55 @@ function templateProfile(
   };
 }
 
+function isThin(profile: InstagramProfile): boolean {
+  const bio = (profile.bio || "").trim();
+  const media = profile.mediaUrls?.length || 0;
+  const posts = profile.posts?.filter(
+    (p) => (p.caption && p.caption.trim().length > 8) || (p.imageUrls?.length || 0) > 0
+  ).length || 0;
+  return bio.length < 24 || media < 2 || posts < 1;
+}
+
+function mergePreferReal(
+  base: InstagramProfile,
+  extra: InstagramProfile
+): InstagramProfile {
+  return {
+    ...base,
+    name: (extra.name && extra.name.length >= (base.name || "").length
+      ? extra.name
+      : base.name) || extra.name || base.name,
+    bio:
+      (extra.bio && extra.bio.length > (base.bio || "").length
+        ? extra.bio
+        : base.bio) ||
+      extra.bio ||
+      base.bio,
+    posts:
+      (extra.posts?.length || 0) > (base.posts?.length || 0)
+        ? extra.posts
+        : base.posts,
+    mediaUrls: [
+      ...new Set([...(base.mediaUrls || []), ...(extra.mediaUrls || [])]),
+    ].slice(0, 24),
+    profilePicUrl: base.profilePicUrl || extra.profilePicUrl,
+    logoUrl: base.logoUrl || extra.logoUrl || base.profilePicUrl || extra.profilePicUrl,
+    brandColor: base.brandColor || extra.brandColor,
+    externalUrl: base.externalUrl || extra.externalUrl,
+    category: base.category || extra.category,
+  };
+}
 
 /** Ensure generated HTML has data-goke hooks for the visual editor */
 function stampEditableHooks(html: string): string {
   let out = html;
-  // Headings
   out = out.replace(/<(h[1-6])(\s)(?![^>]*data-goke)/gi, '<$1 data-goke="heading"$2');
   out = out.replace(/<(h[1-6])>/gi, '<$1 data-goke="heading">');
-  // Paragraphs
   out = out.replace(/<(p)(\s)(?![^>]*data-goke)/gi, '<$1 data-goke="text"$2');
   out = out.replace(/<(p)>/gi, '<$1 data-goke="text">');
-  // Images
   out = out.replace(/<(img)(\s)(?![^>]*data-goke)/gi, '<$1 data-goke="image"$2');
-  // Buttons
   out = out.replace(/<(button)(\s)(?![^>]*data-goke)/gi, '<$1 data-goke="button"$2');
   out = out.replace(/<(button)>/gi, '<$1 data-goke="button">');
-  // Sections
   out = out.replace(/<(section)(\s)(?![^>]*data-goke)/gi, '<$1 data-goke="section"$2');
   out = out.replace(/<(section)>/gi, '<$1 data-goke="section">');
   return out;
@@ -86,17 +120,34 @@ export async function POST(req: NextRequest) {
     let profile: InstagramProfile;
     let enrichSource = "template";
 
+    // 1) Existing enricher (selfhost / web_profile / html / proxy)
     const enriched = await enrichFromHandle(handle);
     if (enriched?.profile) {
       profile = enriched.profile;
       enrichSource = enriched.source;
 
-      // Keep user niche as soft hint in bio for detectNiche if bio is thin
       if ((profile.bio || "").length < 12) {
         profile.bio = `${profile.bio || profile.name}\n${niche.replace(/_/g, " ")}`.trim();
       }
     } else {
       profile = templateProfile(handle, niche);
+    }
+
+    // 2) Local social intelligence when thin or template
+    //    (free, no paid APIs — Instaloader-style multi-endpoint + cheerio)
+    if (enrichSource === "template" || isThin(profile)) {
+      try {
+        const social = await enrichViaSocialIntelligence(handle);
+        if (social?.profile) {
+          profile = mergePreferReal(profile, social.profile as InstagramProfile);
+          enrichSource =
+            enrichSource === "template"
+              ? social.source
+              : `${enrichSource}+${social.source}`;
+        }
+      } catch {
+        // keep existing profile; never invent
+      }
     }
 
     // Optional client overrides
@@ -106,7 +157,6 @@ export async function POST(req: NextRequest) {
       profile.brandColor = String(body.brandColor);
     }
 
-    // Prefer user-selected niche for blueprint detection
     (profile as InstagramProfile & { nicheHint?: string }).nicheHint = niche;
     const files = await generateSite(profile);
     for (const [k, v] of Object.entries(files)) {
@@ -115,7 +165,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Stamp brand color into CSS so the site isn't a random palette
     if (profile.brandColor && files["styles.css"]) {
       const hex = profile.brandColor;
       let css = files["styles.css"];
@@ -129,7 +178,6 @@ export async function POST(req: NextRequest) {
       files["styles.css"] = css;
     }
 
-    // Force logo URL into HTML if generator omitted it
     const logo = profile.logoUrl || profile.profilePicUrl;
     if (logo) {
       for (const key of Object.keys(files)) {
