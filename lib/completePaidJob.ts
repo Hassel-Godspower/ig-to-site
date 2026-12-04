@@ -6,9 +6,11 @@ import {
   isCloudflareConfigured,
 } from "./deployToCloudflare";
 import { notifySiteReady } from "./notifySiteReady";
+import { onJobOwnerKnown } from "./businessOs/wire-hooks";
 
 /**
  * After payment: GitHub → Cloudflare Pages → email link to customer.
+ * Also provisions Business OS workspace when owner email is known.
  * Verifies live URL before marking done when possible.
  */
 
@@ -68,12 +70,7 @@ export async function completePaidJob(
           job.siteUrl.includes(process.env.CLOUDFLARE_PAGES_DOMAIN)))
   );
 
-  if (
-    !force &&
-    onCloudflare &&
-    job.status === "done" &&
-    job.siteUrl
-  ) {
+  if (!force && onCloudflare && job.status === "done" && job.siteUrl) {
     const stillLive = await verifyLiveUrl(job.siteUrl, 2);
     if (stillLive) return job;
   }
@@ -103,6 +100,23 @@ export async function completePaidJob(
       username: finalUsername,
       error: null as unknown as string,
     });
+
+    // Provision Business OS as early as we have an owner email (non-blocking)
+    if (job.email && job.email.includes("@")) {
+      try {
+        await onJobOwnerKnown({
+          jobId,
+          email: job.email,
+          name:
+            job.customerName ||
+            job.username ||
+            job.parsedUsername ||
+            finalUsername,
+        });
+      } catch (bosErr) {
+        console.error("[businessOs] provision on pay:", bosErr);
+      }
+    }
 
     const publishFiles = await getPublishFiles(jobId);
     if (publishFiles.length === 0) {
@@ -150,7 +164,6 @@ export async function completePaidJob(
 
     const live = await verifyLiveUrl(cf.siteUrl, 5);
     if (!live) {
-      // Still mark done with URL — Pages often needs extra DNS/propagation time
       console.warn(
         "Deployed but live check not OK yet:",
         cf.siteUrl,
@@ -169,8 +182,8 @@ export async function completePaidJob(
       siteUrl: cf.siteUrl,
       error: live
         ? (undefined as unknown as string)
-        : ("Site deployed; URL may take a minute to resolve. Refresh " +
-            cf.siteUrl) as unknown as string,
+        : (("Site deployed; URL may take a minute to resolve. Refresh " +
+            cf.siteUrl) as unknown as string),
     });
 
     try {
