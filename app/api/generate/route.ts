@@ -4,6 +4,15 @@ import { createJob } from "@/lib/jobStore";
 import { parseInstagramExport } from "@/lib/parseInstagramExport";
 import { generateSite } from "@/lib/generateSite";
 import { saveSiteFiles, saveSiteFile } from "@/lib/siteStore";
+import { stampBusinessOsOnSiteFiles } from "@/lib/businessOs/siteEnquiryRuntime";
+
+const jobId = nanoid(12);
+let files = await generateSite(profile);
+files = stampBusinessOsOnSiteFiles(files, {
+  jobId,
+  apiBase: process.env.BASE_URL,
+});
+await saveSiteFiles(jobId, files);
 
 // Mirrors the client-side check in app/page.tsx. On Vercel, oversized
 // requests are usually rejected by the platform itself before this code
