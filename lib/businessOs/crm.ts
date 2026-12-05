@@ -1,4 +1,5 @@
 import { getSupabase } from "@/lib/supabase";
+import { recordBosEvent } from "./outbox";
 import type { LeadStage, TaskPriority, TaskStatus } from "./types";
 
 export async function listContacts(tenantId: string, q?: string, limit = 50) {
@@ -210,22 +211,18 @@ export async function ingestWebsiteEnquiry(opts: {
     relatedLeadId: lead.id,
   });
 
-  const db = getSupabase();
-  await db.from("bos_events").upsert(
-    {
-      tenant_id: opts.tenantId,
-      event_name: "enquiry.received",
-      source: "website",
-      idempotency_key: `enquiry:${lead.id}`,
-      payload: {
-        leadId: lead.id,
-        contactId,
-        email: opts.email,
-        phone: opts.phone,
-      },
+  await recordBosEvent({
+    tenantId: opts.tenantId,
+    eventName: "enquiry.received",
+    source: "website",
+    idempotencyKey: `enquiry:${lead.id}`,
+    payload: {
+      leadId: lead.id,
+      contactId,
+      email: opts.email,
+      phone: opts.phone,
     },
-    { onConflict: "tenant_id,idempotency_key", ignoreDuplicates: true }
-  );
+  });
 
   return { contactId, leadId: lead.id };
 }
