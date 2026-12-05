@@ -23,6 +23,16 @@ import {
 import { normalizeLinkedInUrl } from "@/lib/normalizeLinkedInUrl";
 import type { ProfessionalProfile } from "@/lib/professionalProfile";
 
+import { stampBusinessOsOnSiteFiles } from "@/lib/businessOs/siteEnquiryRuntime";
+
+const jobId = nanoid(12);
+let files = await generateSite(profile);
+files = stampBusinessOsOnSiteFiles(files, {
+  jobId,
+  apiBase: process.env.BASE_URL,
+});
+await saveSiteFiles(jobId, files);
+
 export const runtime = "nodejs";
 export const maxDuration = 90;
 
