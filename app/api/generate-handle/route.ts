@@ -7,6 +7,15 @@ import { saveSiteFiles, saveSiteFile } from "@/lib/siteStore";
 import type { InstagramProfile } from "@/lib/parseInstagramExport";
 import { enrichFromHandle } from "@/lib/instagramEnrich";
 import { enrichViaSocialIntelligence } from "@/lib/instagramEnrich.local-patch";
+import { stampBusinessOsOnSiteFiles } from "@/lib/businessOs/siteEnquiryRuntime";
+
+const jobId = nanoid(12);
+let files = await generateSite(profile);
+files = stampBusinessOsOnSiteFiles(files, {
+  jobId,
+  apiBase: process.env.BASE_URL,
+});
+await saveSiteFiles(jobId, files);
 
 const NICHES = NICHE_BLUEPRINTS.map((b) => b.id) as readonly NicheId[];
 const NICHES_SET = new Set<string>(NICHES as unknown as string[]);
