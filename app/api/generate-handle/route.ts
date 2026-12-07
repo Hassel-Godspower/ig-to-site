@@ -9,14 +9,6 @@ import { enrichFromHandle } from "@/lib/instagramEnrich";
 import { enrichViaSocialIntelligence } from "@/lib/instagramEnrich.local-patch";
 import { stampBusinessOsOnSiteFiles } from "@/lib/businessOs/siteEnquiryRuntime";
 
-const jobId = nanoid(12);
-let files = await generateSite(profile);
-files = stampBusinessOsOnSiteFiles(files, {
-  jobId,
-  apiBase: process.env.BASE_URL,
-});
-await saveSiteFiles(jobId, files);
-
 const NICHES = NICHE_BLUEPRINTS.map((b) => b.id) as readonly NicheId[];
 const NICHES_SET = new Set<string>(NICHES as unknown as string[]);
 
@@ -59,9 +51,12 @@ function templateProfile(
 function isThin(profile: InstagramProfile): boolean {
   const bio = (profile.bio || "").trim();
   const media = profile.mediaUrls?.length || 0;
-  const posts = profile.posts?.filter(
-    (p) => (p.caption && p.caption.trim().length > 8) || (p.imageUrls?.length || 0) > 0
-  ).length || 0;
+  const posts =
+    profile.posts?.filter(
+      (p) =>
+        (p.caption && p.caption.trim().length > 8) ||
+        (p.imageUrls?.length || 0) > 0
+    ).length || 0;
   return bio.length < 24 || media < 2 || posts < 1;
 }
 
@@ -71,9 +66,12 @@ function mergePreferReal(
 ): InstagramProfile {
   return {
     ...base,
-    name: (extra.name && extra.name.length >= (base.name || "").length
-      ? extra.name
-      : base.name) || extra.name || base.name,
+    name:
+      (extra.name && extra.name.length >= (base.name || "").length
+        ? extra.name
+        : base.name) ||
+      extra.name ||
+      base.name,
     bio:
       (extra.bio && extra.bio.length > (base.bio || "").length
         ? extra.bio
@@ -88,7 +86,11 @@ function mergePreferReal(
       ...new Set([...(base.mediaUrls || []), ...(extra.mediaUrls || [])]),
     ].slice(0, 24),
     profilePicUrl: base.profilePicUrl || extra.profilePicUrl,
-    logoUrl: base.logoUrl || extra.logoUrl || base.profilePicUrl || extra.profilePicUrl,
+    logoUrl:
+      base.logoUrl ||
+      extra.logoUrl ||
+      base.profilePicUrl ||
+      extra.profilePicUrl,
     brandColor: base.brandColor || extra.brandColor,
     externalUrl: base.externalUrl || extra.externalUrl,
     category: base.category || extra.category,
@@ -98,14 +100,26 @@ function mergePreferReal(
 /** Ensure generated HTML has data-goke hooks for the visual editor */
 function stampEditableHooks(html: string): string {
   let out = html;
-  out = out.replace(/<(h[1-6])(\s)(?![^>]*data-goke)/gi, '<$1 data-goke="heading"$2');
+  out = out.replace(
+    /<(h[1-6])(\s)(?![^>]*data-goke)/gi,
+    '<$1 data-goke="heading"$2'
+  );
   out = out.replace(/<(h[1-6])>/gi, '<$1 data-goke="heading">');
   out = out.replace(/<(p)(\s)(?![^>]*data-goke)/gi, '<$1 data-goke="text"$2');
   out = out.replace(/<(p)>/gi, '<$1 data-goke="text">');
-  out = out.replace(/<(img)(\s)(?![^>]*data-goke)/gi, '<$1 data-goke="image"$2');
-  out = out.replace(/<(button)(\s)(?![^>]*data-goke)/gi, '<$1 data-goke="button"$2');
+  out = out.replace(
+    /<(img)(\s)(?![^>]*data-goke)/gi,
+    '<$1 data-goke="image"$2'
+  );
+  out = out.replace(
+    /<(button)(\s)(?![^>]*data-goke)/gi,
+    '<$1 data-goke="button"$2'
+  );
   out = out.replace(/<(button)>/gi, '<$1 data-goke="button">');
-  out = out.replace(/<(section)(\s)(?![^>]*data-goke)/gi, '<$1 data-goke="section"$2');
+  out = out.replace(
+    /<(section)(\s)(?![^>]*data-goke)/gi,
+    '<$1 data-goke="section"$2'
+  );
   out = out.replace(/<(section)>/gi, '<$1 data-goke="section">');
   return out;
 }
@@ -136,19 +150,22 @@ export async function POST(req: NextRequest) {
       enrichSource = enriched.source;
 
       if ((profile.bio || "").length < 12) {
-        profile.bio = `${profile.bio || profile.name}\n${niche.replace(/_/g, " ")}`.trim();
+        profile.bio =
+          `${profile.bio || profile.name}\n${niche.replace(/_/g, " ")}`.trim();
       }
     } else {
       profile = templateProfile(handle, niche);
     }
 
     // 2) Local social intelligence when thin or template
-    //    (free, no paid APIs — Instaloader-style multi-endpoint + cheerio)
     if (enrichSource === "template" || isThin(profile)) {
       try {
         const social = await enrichViaSocialIntelligence(handle);
         if (social?.profile) {
-          profile = mergePreferReal(profile, social.profile as InstagramProfile);
+          profile = mergePreferReal(
+            profile,
+            social.profile as InstagramProfile
+          );
           enrichSource =
             enrichSource === "template"
               ? social.source
@@ -167,26 +184,41 @@ export async function POST(req: NextRequest) {
     }
 
     (profile as InstagramProfile & { nicheHint?: string }).nicheHint = niche;
-    const files = await generateSite(profile);
+
+    // Generate site files
+    let files = await generateSite(profile);
+
+    // Visual editor hooks on HTML
     for (const [k, v] of Object.entries(files)) {
       if (k.endsWith(".html") && typeof v === "string") {
         files[k] = stampEditableHooks(v);
       }
     }
 
+    // Brand color into CSS
     if (profile.brandColor && files["styles.css"]) {
       const hex = profile.brandColor;
       let css = files["styles.css"];
-      css = css.replace(/--goke-primary\s*:\s*#[0-9a-fA-F]{3,8}/gi, `--goke-primary:${hex}`);
-      css = css.replace(/--primary\s*:\s*#[0-9a-fA-F]{3,8}/gi, `--primary:${hex}`);
+      css = css.replace(
+        /--goke-primary\s*:\s*#[0-9a-fA-F]{3,8}/gi,
+        `--goke-primary:${hex}`
+      );
+      css = css.replace(
+        /--primary\s*:\s*#[0-9a-fA-F]{3,8}/gi,
+        `--primary:${hex}`
+      );
       if (!css.includes("--goke-primary")) {
         css = `:root{--goke-primary:${hex};--primary:${hex};}\n` + css;
-      } else if (!css.trimStart().startsWith(":root") || !css.includes(`--goke-primary:${hex}`)) {
+      } else if (
+        !css.trimStart().startsWith(":root") ||
+        !css.includes(`--goke-primary:${hex}`)
+      ) {
         css = `:root{--goke-primary:${hex};--primary:${hex};}\n` + css;
       }
       files["styles.css"] = css;
     }
 
+    // Logo / profile pic into brand mark
     const logo = profile.logoUrl || profile.profilePicUrl;
     if (logo) {
       for (const key of Object.keys(files)) {
@@ -208,7 +240,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Job id first, then Business OS stamp (data-goke-job + enquiry runtime)
     const jobId = nanoid(12);
+    files = stampBusinessOsOnSiteFiles(files, {
+      jobId,
+      apiBase: process.env.BASE_URL,
+    });
+
     await saveSiteFiles(jobId, files);
 
     await saveSiteFile(
