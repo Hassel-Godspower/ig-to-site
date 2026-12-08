@@ -6,14 +6,6 @@ import { generateSite } from "@/lib/generateSite";
 import { saveSiteFiles, saveSiteFile } from "@/lib/siteStore";
 import { stampBusinessOsOnSiteFiles } from "@/lib/businessOs/siteEnquiryRuntime";
 
-const jobId = nanoid(12);
-let files = await generateSite(profile);
-files = stampBusinessOsOnSiteFiles(files, {
-  jobId,
-  apiBase: process.env.BASE_URL,
-});
-await saveSiteFiles(jobId, files);
-
 // Mirrors the client-side check in app/page.tsx. On Vercel, oversized
 // requests are usually rejected by the platform itself before this code
 // ever runs -- but if this app is hosted elsewhere (Render, a VM), that
@@ -30,7 +22,10 @@ export async function POST(req: NextRequest) {
   const file = formData.get("file") as File | null;
 
   if (!file) {
-    return NextResponse.json({ error: "Upload your Instagram export file." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Upload your Instagram export file." },
+      { status: 400 }
+    );
   }
 
   if (file.size > MAX_FILE_BYTES) {
@@ -47,9 +42,14 @@ export async function POST(req: NextRequest) {
   try {
     const bytes = Buffer.from(await file.arrayBuffer());
     const profile = parseInstagramExport(bytes, file.name);
-    const files = await generateSite(profile);
+    let files = await generateSite(profile);
 
     const jobId = nanoid(12);
+    files = stampBusinessOsOnSiteFiles(files, {
+      jobId,
+      apiBase: process.env.BASE_URL,
+    });
+
     await saveSiteFiles(jobId, files);
 
     await saveSiteFile(
@@ -65,14 +65,17 @@ export async function POST(req: NextRequest) {
         parsedUsername: profile.username || undefined,
         editorMode: "advanced",
       });
-    } catch (e: any) {
-      if (/editor_mode/i.test(String(e?.message))) {
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (/editor_mode/i.test(msg)) {
         await createJob({
           id: jobId,
           status: "draft",
           parsedUsername: profile.username || undefined,
         });
-      } else throw e;
+      } else {
+        throw e;
+      }
     }
 
     return NextResponse.json({
@@ -80,7 +83,8 @@ export async function POST(req: NextRequest) {
       defaultUsername: profile.username || "",
       editorMode: "advanced",
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: String(err?.message ?? err) }, { status: 500 });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
