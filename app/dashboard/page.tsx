@@ -28,6 +28,8 @@ type SiteRow = {
   bookingTier?: string;
   isPro?: boolean;
   manageUrl?: string | null;
+  businessOsUrl?: string | null;
+  hasBusinessOs?: boolean;
   canUnlockCommerce?: boolean;
   canUnlockBooking?: boolean;
 };
@@ -632,6 +634,18 @@ export default function DashboardPage() {
                 {s.isPro && s.manageUrl && (
                   <a href={s.manageUrl} style={btnLive}>
                     Business admin
+                  </a>
+                )}
+
+                {(s.businessOsUrl || s.hasBusinessOs) && (
+                  <a
+                    href={
+                      s.businessOsUrl ||
+                      "/business/" + s.jobId + "?access=" + encodeURIComponent(accessToken() || "")
+                    }
+                    style={btnLive}
+                  >
+                    Business OS
                   </a>
                 )}
 
