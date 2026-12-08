@@ -22,16 +22,7 @@ import {
 } from "@/lib/profileFromLinkedInUrl";
 import { normalizeLinkedInUrl } from "@/lib/normalizeLinkedInUrl";
 import type { ProfessionalProfile } from "@/lib/professionalProfile";
-
 import { stampBusinessOsOnSiteFiles } from "@/lib/businessOs/siteEnquiryRuntime";
-
-const jobId = nanoid(12);
-let files = await generateSite(profile);
-files = stampBusinessOsOnSiteFiles(files, {
-  jobId,
-  apiBase: process.env.BASE_URL,
-});
-await saveSiteFiles(jobId, files);
 
 export const runtime = "nodejs";
 export const maxDuration = 90;
@@ -100,7 +91,6 @@ export async function POST(req: NextRequest) {
     let cvProfile: ProfessionalProfile | null = null;
     let pasteProfile: ProfessionalProfile | null = null;
 
-    // 1) Optional paid enrichment
     if (normalizedUrl) {
       const en = await enrichFromLinkedInUrl(normalizedUrl);
       if (en.skipped) {
@@ -114,7 +104,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2) Free URL stub if enrichment missing
     if (!linkedinProfile && normalizedUrl) {
       linkedinProfile = profileFromLinkedInUrl(normalizedUrl);
       if (linkedinProfile) {
@@ -124,7 +113,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 3) CV file — PDF, Word (.docx), or image (OCR)
     if (cvBuffer) {
       try {
         const parsed = await parseCvUpload(cvBuffer, {
@@ -145,7 +133,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 4) Pasted About / experience — fills gaps only after CV + LinkedIn
     if (pasteText.trim().length >= 40) {
       const clipped = pasteText.slice(0, 8000);
       pasteProfile = profileFromCvText(clipped);
@@ -162,14 +149,12 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Priority: CV (source of truth) → LinkedIn fills gaps → paste fills remaining
     let profile = mergeProfessionalSources({
       cv: cvProfile,
       linkedin: linkedinProfile,
       paste: pasteProfile,
     });
 
-    // Last resort: URL stub alone is enough to open the editor
     if (
       (!profile || profile.fullName === "Professional") &&
       linkedinProfile
@@ -177,7 +162,13 @@ export async function POST(req: NextRequest) {
       profile = linkedinProfile;
     }
 
-    if (!profile || (!profile.linkedinUrl && !profile.about && !profile.experience.length && profile.fullName === "Professional")) {
+    if (
+      !profile ||
+      (!profile.linkedinUrl &&
+        !profile.about &&
+        !profile.experience.length &&
+        profile.fullName === "Professional")
+    ) {
       return NextResponse.json(
         {
           error:
@@ -188,12 +179,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Ensure LinkedIn link preserved
     if (normalizedUrl && !profile.linkedinUrl) {
       profile.linkedinUrl = normalizedUrl;
     }
 
-    const files = generateProfessionalSiteFiles(profile);
+    let files = generateProfessionalSiteFiles(profile);
     for (const [key, val] of Object.entries(files)) {
       if (key.endsWith(".html") && typeof val === "string") {
         files[key] = stampEditableHooks(val);
@@ -201,6 +191,11 @@ export async function POST(req: NextRequest) {
     }
 
     const jobId = nanoid(12);
+    files = stampBusinessOsOnSiteFiles(files, {
+      jobId,
+      apiBase: process.env.BASE_URL,
+    });
+
     await saveSiteFiles(jobId, files);
 
     const slug =
