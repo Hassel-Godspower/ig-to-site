@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/business/automation/worker",
-      "schedule": "*/5 * * * *"
+      "schedule": "0 9 * * *"
     }
   ]
 }
