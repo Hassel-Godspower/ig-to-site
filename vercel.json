@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/business/automation/worker",
+      "schedule": "*/5 * * * *"
+    }
+  ]
+}
