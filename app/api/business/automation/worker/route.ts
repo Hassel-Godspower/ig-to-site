@@ -21,7 +21,12 @@ export async function POST(req: NextRequest) {
       50
     );
     const result = await runAutomationWorker({ limit, secret });
-    return NextResponse.json({ ok: true, ...result });
+    return NextResponse.json({
+      success: true,
+      processed: result.processed,
+      succeeded: result.ok,
+      failed: result.failed,
+    });
   } catch (err: unknown) {
     const status =
       err && typeof err === "object" && "status" in err
