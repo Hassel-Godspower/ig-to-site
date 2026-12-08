@@ -73,6 +73,8 @@ export async function GET(req: NextRequest) {
         bookingTier,
         isPro,
         manageUrl: isPro ? "/manage/" + j.id + "?access=" + accessQ : null,
+        businessOsUrl: "/business/" + j.id + "?access=" + accessQ,
+        hasBusinessOs: true,
         canUnlockCommerce: live && commerceTier !== "pro",
         canUnlockBooking: live && bookingTier !== "pro",
       };
