@@ -1,5 +1,6 @@
 import { getSupabase } from "@/lib/supabase";
 import { recordBosEvent } from "./outbox";
+import { scoreWebsiteEnquiry } from "./leadScore";
 import type { LeadStage, TaskPriority, TaskStatus } from "./types";
 
 export async function listContacts(tenantId: string, q?: string, limit = 50) {
@@ -75,22 +76,32 @@ export async function createLead(
     stage?: LeadStage;
     notes?: string;
     ownerEmail?: string;
+    score?: number;
+    scoreBand?: string;
   }
 ) {
   const db = getSupabase();
+  const row: Record<string, unknown> = {
+    tenant_id: tenantId,
+    title: input.title.slice(0, 180),
+    contact_id: input.contactId || null,
+    source: input.source || null,
+    value: input.value ?? 0,
+    currency: input.currency || "NGN",
+    stage: input.stage || "new",
+    notes: input.notes || null,
+    owner_email: input.ownerEmail || null,
+  };
+  if (typeof input.score === "number") {
+    row.score = Math.max(0, Math.min(100, Math.round(input.score)));
+    // Keep probability in sync as a secondary prioritization field
+    row.probability = row.score;
+  }
+  if (input.scoreBand) row.score_band = input.scoreBand;
+
   const { data, error } = await db
     .from("bos_leads")
-    .insert({
-      tenant_id: tenantId,
-      title: input.title.slice(0, 180),
-      contact_id: input.contactId || null,
-      source: input.source || null,
-      value: input.value ?? 0,
-      currency: input.currency || "NGN",
-      stage: input.stage || "new",
-      notes: input.notes || null,
-      owner_email: input.ownerEmail || null,
-    })
+    .insert(row)
     .select("*")
     .single();
   if (error) throw new Error(error.message);
@@ -112,6 +123,15 @@ export async function updateLeadStage(
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Lead not found");
+
+  await recordBosEvent({
+    tenantId,
+    eventName: "lead.stage_changed",
+    source: "crm",
+    idempotencyKey: `stage:${leadId}:${stage}:${Date.now()}`,
+    payload: { leadId, stage },
+  }).catch(() => undefined);
+
   return data;
 }
 
@@ -161,7 +181,49 @@ export async function createTask(
   return data;
 }
 
-/** Public site enquiry → contact + lead (server-only). */
+export async function listActivity(tenantId: string, limit = 40) {
+  const db = getSupabase();
+  const { data, error } = await db
+    .from("bos_events")
+    .select("id, event_name, source, payload, created_at")
+    .eq("tenant_id", tenantId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+/** Sales snapshot for dashboard overview */
+export async function salesSnapshot(tenantId: string) {
+  const [leads, tasks] = await Promise.all([
+    listLeads(tenantId, 200),
+    listTasks(tenantId, 100),
+  ]);
+
+  const byStage: Record<string, number> = {};
+  let pipelineValue = 0;
+  let highScore = 0;
+  for (const l of leads) {
+    const st = String(l.stage || "new");
+    byStage[st] = (byStage[st] || 0) + 1;
+    if (st !== "lost") pipelineValue += Number(l.value) || 0;
+    if (Number(l.score) >= 70) highScore++;
+  }
+
+  const openTasks = tasks.filter(
+    (t) => t.status === "open" || t.status === "in_progress"
+  ).length;
+
+  return {
+    leadCount: leads.length,
+    openTasks,
+    highScoreLeads: highScore,
+    pipelineValue,
+    byStage,
+  };
+}
+
+/** Public site enquiry → contact + scored lead + follow-up task + event */
 export async function ingestWebsiteEnquiry(opts: {
   tenantId: string;
   name?: string;
@@ -173,6 +235,14 @@ export async function ingestWebsiteEnquiry(opts: {
   const parts = (opts.name || "").trim().split(/\s+/);
   const firstName = parts[0] || "Visitor";
   const lastName = parts.slice(1).join(" ") || "";
+
+  const scored = scoreWebsiteEnquiry({
+    hasName: Boolean(opts.name && opts.name.trim()),
+    hasEmail: Boolean(opts.email && opts.email.includes("@")),
+    hasPhone: Boolean(opts.phone && String(opts.phone).replace(/\D/g, "").length >= 7),
+    messageLength: (opts.message || "").trim().length,
+    source: opts.source,
+  });
 
   let contactId: string | undefined;
   if (opts.email) {
@@ -193,20 +263,34 @@ export async function ingestWebsiteEnquiry(opts: {
     contactId = c.id;
   }
 
+  const notesParts = [
+    opts.message || "",
+    "",
+    `Score ${scored.score}/100 (${scored.band})`,
+    ...scored.reasons.map((r) => `· ${r}`),
+  ].filter(Boolean);
+
   const lead = await createLead(opts.tenantId, {
     title: opts.message
       ? `Enquiry: ${opts.message.slice(0, 80)}`
       : `Enquiry from ${opts.name || opts.email || "website"}`,
     contactId,
     source: opts.source || "website",
-    stage: "new",
-    notes: opts.message || undefined,
+    stage: scored.suggestedStage,
+    notes: notesParts.join("\n"),
+    score: scored.score,
+    scoreBand: scored.band,
   });
 
   await createTask(opts.tenantId, {
     title: `Follow up: ${opts.name || opts.email || "new enquiry"}`,
-    description: opts.message || undefined,
-    priority: "high",
+    description: [
+      opts.message || "",
+      `Priority signal: ${scored.band} (${scored.score}/100)`,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    priority: scored.suggestedPriority,
     relatedContactId: contactId,
     relatedLeadId: lead.id,
   });
@@ -221,8 +305,15 @@ export async function ingestWebsiteEnquiry(opts: {
       contactId,
       email: opts.email,
       phone: opts.phone,
+      score: scored.score,
+      band: scored.band,
     },
   });
 
-  return { contactId, leadId: lead.id };
+  return {
+    contactId,
+    leadId: lead.id,
+    score: scored.score,
+    band: scored.band,
+  };
 }

@@ -1,6 +1,6 @@
 /**
  * Process outbox events. Keep actions idempotent and cheap.
- * enquiry.received / lead.created → ensure follow-up task exists (already created at ingest).
+ * enquiry.received / lead.created → ensure follow-up task exists.
  */
 
 import { getSupabase } from "@/lib/supabase";
@@ -15,19 +15,29 @@ async function handleClaim(claim: OutboxClaim): Promise<void> {
     const contactId = payload.contactId
       ? String(payload.contactId)
       : undefined;
+    const band = String(payload.band || "");
+    const score = Number(payload.score) || 0;
 
-    // Ensure at least one open follow-up task for this lead
-    const tasks = await listTasks(tenantId, 30);
+    const tasks = await listTasks(tenantId, 40);
     const has = tasks.some(
       (t) =>
         t.related_lead_id === leadId &&
         (t.status === "open" || t.status === "in_progress")
     );
+
     if (!has && leadId) {
+      const priority =
+        band === "high" || score >= 70
+          ? "urgent"
+          : score >= 40
+            ? "high"
+            : "normal";
       await createTask(tenantId, {
         title: `Follow up lead ${leadId.slice(0, 8)}`,
-        description: "Auto task from automation worker",
-        priority: "high",
+        description: `Auto task from automation worker${
+          band ? ` · score band ${band}` : ""
+        }`,
+        priority,
         relatedLeadId: leadId,
         relatedContactId: contactId,
         createdByEmail: "automation@goke",
@@ -36,8 +46,8 @@ async function handleClaim(claim: OutboxClaim): Promise<void> {
     return;
   }
 
-  // Unknown events: acknowledge so the queue does not stick
-  console.info("[bos-worker] unhandled event", eventName, tenantId);
+  // Stage changes and other events: acknowledge so queue does not stick
+  console.info("[bos-worker] ack event", eventName, tenantId);
 }
 
 export async function runAutomationWorker(opts?: {
@@ -65,7 +75,6 @@ export async function runAutomationWorker(opts?: {
     }
   }
 
-  // Touch: ensure supabase client path stays warm
   try {
     getSupabase();
   } catch {

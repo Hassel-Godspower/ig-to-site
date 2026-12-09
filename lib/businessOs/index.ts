@@ -7,3 +7,4 @@ export * from "./crm";
 export * from "./outbox";
 export * from "./automationWorker";
 export * from "./siteEnquiryRuntime";
+export * from "./leadScore";
