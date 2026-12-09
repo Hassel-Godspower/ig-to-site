@@ -5,7 +5,9 @@ import {
   requireBosContext,
   listTasks,
   createTask,
+  updateTaskStatus,
 } from "@/lib/businessOs";
+import type { TaskStatus } from "@/lib/businessOs";
 
 export const runtime = "nodejs";
 
@@ -36,12 +38,25 @@ export async function POST(req: NextRequest) {
       String(body.access || "").trim() ||
       extractAccessToken(req) ||
       String(req.nextUrl.searchParams.get("access") || "");
-    const jobId = String(body.jobId || req.nextUrl.searchParams.get("jobId") || "").trim();
+    const jobId = String(
+      body.jobId || req.nextUrl.searchParams.get("jobId") || ""
+    ).trim();
     const ctx = await requireBosContext({
       accessToken: access,
       jobId: jobId || null,
       capability: "tasks.write",
     });
+
+    // Update existing task status
+    if (body.taskId && body.status) {
+      const data = await updateTaskStatus(
+        ctx.tenantId,
+        String(body.taskId),
+        body.status as TaskStatus
+      );
+      return NextResponse.json({ data });
+    }
+
     const title = String(body.title || "").trim();
     if (title.length < 2) {
       return NextResponse.json({ error: "title required" }, { status: 400 });
