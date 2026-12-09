@@ -181,6 +181,42 @@ export async function createTask(
   return data;
 }
 
+export async function updateTaskStatus(
+  tenantId: string,
+  taskId: string,
+  status: TaskStatus
+) {
+  const db = getSupabase();
+  const patch: Record<string, unknown> = {
+    status,
+    updated_at: new Date().toISOString(),
+  };
+  if (status === "done" || status === "cancelled") {
+    patch.completed_at = new Date().toISOString();
+  } else {
+    patch.completed_at = null;
+  }
+  const { data, error } = await db
+    .from("bos_tasks")
+    .update(patch)
+    .eq("tenant_id", tenantId)
+    .eq("id", taskId)
+    .select("*")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Task not found");
+
+  await recordBosEvent({
+    tenantId,
+    eventName: "task.status_changed",
+    source: "crm",
+    idempotencyKey: `task:${taskId}:${status}:${Date.now()}`,
+    payload: { taskId, status },
+  }).catch(() => undefined);
+
+  return data;
+}
+
 export async function listActivity(tenantId: string, limit = 40) {
   const db = getSupabase();
   const { data, error } = await db
