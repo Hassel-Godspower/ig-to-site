@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Business OS workspace — sales overview, CRM pipeline, tasks, activity.
- * Auth: dashboard access token · URL: /business/[jobId]?access=TOKEN
+ * Business OS — owner CRM / sales dashboard
+ * UX cues: soft sidebar, Needs-you queue, pipeline board, funnel metrics
+ * Auth: /business/[jobId]?access=TOKEN
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -33,8 +34,10 @@ type Task = {
   title: string;
   status: string;
   priority: string;
+  description?: string | null;
   due_at?: string | null;
   created_at?: string;
+  related_lead_id?: string | null;
 };
 
 type Activity = {
@@ -62,64 +65,65 @@ type Workspace = {
   email: string;
 };
 
-const STAGES = ["new", "qualified", "proposal", "negotiation", "won", "lost"];
+type NavId = "home" | "pipeline" | "tasks" | "activity";
 
-const page: React.CSSProperties = {
-  minHeight: "100dvh",
-  background: "#0c0f14",
-  color: "#f4f1ea",
-  fontFamily: "system-ui, sans-serif",
+const STAGES = [
+  { id: "new", label: "New" },
+  { id: "qualified", label: "Qualified" },
+  { id: "proposal", label: "Proposal" },
+  { id: "negotiation", label: "Talking" },
+  { id: "won", label: "Won" },
+  { id: "lost", label: "Lost" },
+] as const;
+
+/* ─── design tokens (soft “office” feel) ─── */
+const C = {
+  bg: "#f4f6f1",
+  panel: "#eef1ea",
+  card: "#ffffff",
+  ink: "#1a1f18",
+  muted: "#5c6658",
+  line: "rgba(26,31,24,0.08)",
+  accent: "#c8e86a",
+  accentInk: "#1a1f18",
+  accentSoft: "#e8f5b8",
+  warn: "#f59e0b",
+  hot: "#059669",
+  side: "#e8ece3",
+  sideActive: "#dfe8c8",
 };
-const btnPrimary: React.CSSProperties = {
-  padding: "10px 16px",
-  borderRadius: 10,
-  border: "none",
-  background: "#c4a574",
-  color: "#0c0f14",
-  fontWeight: 700,
-  cursor: "pointer",
-  fontSize: 13,
-};
-const btnSecondary: React.CSSProperties = {
-  padding: "10px 14px",
-  borderRadius: 10,
-  border: "1px solid rgba(255,255,255,0.15)",
-  background: "transparent",
-  color: "#f4f1ea",
-  fontWeight: 600,
-  cursor: "pointer",
-  fontSize: 13,
-  textDecoration: "none",
-};
-const inputStyle: React.CSSProperties = {
-  flex: 1,
-  padding: "10px 12px",
-  borderRadius: 10,
-  border: "1px solid rgba(255,255,255,0.12)",
-  background: "#161a22",
-  color: "#f4f1ea",
-  fontSize: 14,
-};
-const card: React.CSSProperties = {
-  background: "#161a22",
-  border: "1px solid rgba(255,255,255,0.08)",
-  borderRadius: 14,
-  padding: 16,
-  marginBottom: 10,
-};
+
+function contactLabel(l: Lead) {
+  const c = l.bos_contacts;
+  if (!c) return "";
+  const name = [c.first_name, c.last_name].filter(Boolean).join(" ").trim();
+  return name || c.email || c.phone || "";
+}
+
+function firstNameFromEmail(email?: string) {
+  if (!email) return "there";
+  const local = email.split("@")[0] || "there";
+  return local.charAt(0).toUpperCase() + local.slice(1).split(/[._]/)[0];
+}
+
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 function bandColor(band?: string) {
-  if (band === "high") return "#34d399";
-  if (band === "medium") return "#fbbf24";
-  return "#9ca3af";
+  if (band === "high") return C.hot;
+  if (band === "medium") return C.warn;
+  return C.muted;
 }
 
 function eventLabel(name: string) {
   const map: Record<string, string> = {
     "enquiry.received": "Website enquiry captured",
     "lead.created": "Lead created",
-    "lead.stage_changed": "Lead stage updated",
-    "automation.follow_up_ensured": "Follow-up automation ran",
+    "lead.stage_changed": "Stage updated",
   };
   return map[name] || name;
 }
@@ -137,11 +141,10 @@ export default function BusinessOsPage() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<"overview" | "leads" | "tasks" | "activity">(
-    "overview"
-  );
+  const [nav, setNav] = useState<NavId>("home");
   const [newTitle, setNewTitle] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);
 
   const qs = useMemo(() => {
     const p = new URLSearchParams();
@@ -152,9 +155,7 @@ export default function BusinessOsPage() {
 
   const load = useCallback(async () => {
     if (!access || !jobId) {
-      setError(
-        "Missing access token or site id. Open this page from your dashboard link."
-      );
+      setError("Open this page from your dashboard access link.");
       setLoading(false);
       return;
     }
@@ -199,6 +200,24 @@ export default function BusinessOsPage() {
     void load();
   }, [load]);
 
+  async function setStage(leadId: string, stage: string) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/business/crm/leads?${qs}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ access, jobId, leadId, stage }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "Update failed");
+      await load();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function addLead() {
     if (newTitle.trim().length < 2) return;
     setBusy(true);
@@ -239,84 +258,274 @@ export default function BusinessOsPage() {
     }
   }
 
-  async function setStage(leadId: string, stage: string) {
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/business/crm/leads?${qs}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ access, jobId, leadId, stage }),
-      });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error || "Update failed");
-      await load();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const openTasks = tasks.filter(
     (t) => t.status === "open" || t.status === "in_progress"
   );
 
-  return (
-    <div style={page}>
-      <header
+  const needsYou = useMemo(() => {
+    const items: {
+      id: string;
+      kind: "lead" | "task";
+      title: string;
+      sub: string;
+      leadId?: string;
+      score?: number;
+      band?: string;
+    }[] = [];
+
+    for (const l of leads) {
+      if (l.stage === "won" || l.stage === "lost") continue;
+      const hot = l.score_band === "high" || (l.score || 0) >= 55;
+      const isNew = l.stage === "new" || l.stage === "qualified";
+      if (hot || isNew) {
+        items.push({
+          id: "lead-" + l.id,
+          kind: "lead",
+          title: l.title,
+          sub:
+            contactLabel(l) ||
+            (typeof l.score === "number" ? `Score ${l.score}` : "Follow up"),
+          leadId: l.id,
+          score: l.score,
+          band: l.score_band,
+        });
+      }
+    }
+    for (const t of openTasks) {
+      if (t.priority === "high" || t.priority === "urgent") {
+        items.push({
+          id: "task-" + t.id,
+          kind: "task",
+          title: t.title,
+          sub: `${t.priority} task`,
+        });
+      }
+    }
+    // dedupe-ish by title, cap
+    return items.slice(0, 8);
+  }, [leads, openTasks]);
+
+  const name = firstNameFromEmail(ws?.email);
+  const needsCount = needsYou.length;
+
+  const navItems: { id: NavId; label: string; badge?: number }[] = [
+    { id: "home", label: "Home" },
+    {
+      id: "pipeline",
+      label: "Pipeline",
+      badge: leads.filter((l) => l.stage !== "won" && l.stage !== "lost").length,
+    },
+    { id: "tasks", label: "Tasks", badge: openTasks.length || undefined },
+    {
+      id: "activity",
+      label: "Activity",
+      badge: activity.length ? undefined : undefined,
+    },
+  ];
+
+  function NavButton({ id, label, badge }: { id: NavId; label: string; badge?: number }) {
+    const active = nav === id;
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setNav(id);
+          setMobileNav(false);
+        }}
         style={{
-          borderBottom: "1px solid rgba(255,255,255,0.08)",
-          padding: "16px 20px",
           display: "flex",
-          flexWrap: "wrap",
-          gap: 12,
           alignItems: "center",
           justifyContent: "space-between",
+          width: "100%",
+          textAlign: "left",
+          padding: "11px 14px",
+          borderRadius: 12,
+          border: "none",
+          cursor: "pointer",
+          background: active ? C.sideActive : "transparent",
+          color: C.ink,
+          fontWeight: active ? 700 : 500,
+          fontSize: 14,
         }}
       >
-        <div>
-          <p style={{ margin: 0, fontSize: 12, opacity: 0.55 }}>Business OS</p>
-          <h1 style={{ margin: "4px 0 0", fontSize: 20, fontWeight: 700 }}>
-            {ws?.email ? "Sales & CRM" : "Workspace"}
-          </h1>
-          <p style={{ margin: "4px 0 0", fontSize: 13, opacity: 0.65 }}>
-            Site {jobId.slice(0, 10)}
-            {ws?.industry ? ` · ${ws.industry}` : ""}
+        <span>{label}</span>
+        {badge != null && badge > 0 && (
+          <span
+            style={{
+              background: C.accent,
+              color: C.accentInk,
+              fontSize: 11,
+              fontWeight: 700,
+              padding: "2px 8px",
+              borderRadius: 999,
+            }}
+          >
+            {badge}
+          </span>
+        )}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        minHeight: "100dvh",
+        background: C.bg,
+        color: C.ink,
+        fontFamily:
+          "ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+        display: "flex",
+      }}
+    >
+      {/* Sidebar */}
+      <aside
+        style={{
+          width: 240,
+          flexShrink: 0,
+          background: C.side,
+          borderRight: `1px solid ${C.line}`,
+          padding: "20px 12px",
+          display: mobileNav ? "flex" : undefined,
+          flexDirection: "column",
+          position: "sticky",
+          top: 0,
+          height: "100dvh",
+          zIndex: 20,
+          ...(typeof window !== "undefined" && window.innerWidth < 820
+            ? {
+                position: "fixed" as const,
+                left: mobileNav ? 0 : -260,
+                transition: "left 0.2s",
+              }
+            : {}),
+        }}
+        className="bos-side"
+      >
+        <div style={{ padding: "4px 10px 18px" }}>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 11,
+              fontWeight: 700,
+              letterSpacing: "0.04em",
+              opacity: 0.5,
+              textTransform: "uppercase",
+            }}
+          >
+            gòke · Business OS
+          </p>
+          <p style={{ margin: "8px 0 0", fontWeight: 700, fontSize: 15 }}>
+            {ws?.email?.split("@")[0] || "Your business"}
+          </p>
+          <p style={{ margin: "2px 0 0", fontSize: 12, color: C.muted }}>
+            {ws?.industry || "general"} · site {jobId.slice(0, 8)}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            onClick={() => load()}
-            style={btnSecondary}
-            disabled={loading || busy}
-          >
-            Refresh
-          </button>
+
+        <nav style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
+          {navItems.map((n) => (
+            <NavButton key={n.id} {...n} />
+          ))}
+        </nav>
+
+        <div style={{ padding: 10, displayTop: `1px solid ${C.line}`, marginTop: 12 }}>
           <a
             href={`/dashboard?access=${encodeURIComponent(access)}`}
-            style={btnSecondary}
+            style={{
+              display: "block",
+              fontSize: 13,
+              color: C.muted,
+              textDecoration: "none",
+              marginBottom: 8,
+            }}
           >
-            Dashboard
+            ← All sites
           </a>
           <a
             href={`/preview-simple/${jobId}?access=${encodeURIComponent(access)}`}
-            style={btnSecondary}
+            style={{
+              display: "block",
+              fontSize: 13,
+              color: C.muted,
+              textDecoration: "none",
+            }}
           >
-            Site preview
+            Open site preview
           </a>
+          <button
+            type="button"
+            onClick={() => load()}
+            style={{
+              marginTop: 12,
+              width: "100%",
+              padding: "10px",
+              borderRadius: 10,
+              border: `1px solid ${C.line}`,
+              background: C.card,
+              cursor: "pointer",
+              fontWeight: 600,
+              fontSize: 13,
+            }}
+          >
+            Refresh data
+          </button>
         </div>
-      </header>
+      </aside>
 
-      <main style={{ maxWidth: 960, margin: "0 auto", padding: "24px 16px 64px" }}>
+      {/* Main */}
+      <div style={{ flex: 1, minWidth: 0, display: "0 20px 48px" }}>
+        {/* Top bar */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            padding: "16px 0",
+            borderBottom: `1px solid ${C.line}`,
+            marginBottom: 20,
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setMobileNav((v) => !v)}
+            style={{
+              display: "none",
+              border: `1px solid ${C.line}`,
+              background: C.card,
+              borderRadius: 10,
+              padding: "8px 12px",
+              cursor: "pointer",
+            }}
+            className="bos-menu-btn"
+          >
+            Menu
+          </button>
+          <div
+            style={{
+              flex: 1,
+              background: C.card,
+              border: `1px solid ${C.line}`,
+              borderRadius: 14,
+              padding: "12px 16px",
+              fontSize: 14,
+              color: C.muted,
+            }}
+          >
+            Ask gòke — what do you need done?
+            <span style={{ opacity: 0.55 }}> (coming soon)</span>
+          </div>
+        </div>
+
         {error && (
           <div
             style={{
-              background: "rgba(239,68,68,0.12)",
-              border: "1px solid rgba(239,68,68,0.35)",
+              background: "#fef2f2",
+              border: "1px solid #fecaca",
+              color: "#991b1b",
               borderRadius: 12,
               padding: "12px 16px",
-              marginBottom: 20,
+              marginBottom: 16,
               fontSize: 14,
             }}
           >
@@ -325,335 +534,716 @@ export default function BusinessOsPage() {
         )}
 
         {loading ? (
-          <p style={{ opacity: 0.6 }}>Loading workspace…</p>
+          <p style={{ color: C.muted }}>Loading workspace…</p>
         ) : (
           <>
-            <div style={{ display: "flex", gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
-              {(
-                [
-                  ["overview", "Overview"],
-                  ["leads", `Pipeline (${leads.length})`],
-                  ["tasks", `Tasks (${openTasks.length})`],
-                  ["activity", `Activity (${activity.length})`],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setTab(id)}
-                  style={{
-                    ...btnSecondary,
-                    background: tab === id ? "#c4a574" : "transparent",
-                    color: tab === id ? "#0c0f14" : "#f4f1ea",
-                    borderColor:
-                      tab === id ? "#c4a574" : "rgba(255,255,255,0.15)",
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {tab === "overview" && (
+            {/* HOME */}
+            {nav === "home" && (
               <>
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))",
-                    gap: 12,
+                    gridTemplateColumns: "minmax(0,1.4fr) minmax(220px,0.7fr)",
+                    gap: 16,
                     marginBottom: 20,
                   }}
+                  className="bos-hero"
                 >
-                  {[
-                    {
-                      label: "Leads",
-                      value: snapshot?.leadCount ?? leads.length,
-                    },
-                    {
-                      label: "Open tasks",
-                      value: snapshot?.openTasks ?? openTasks.length,
-                    },
-                    {
-                      label: "Hot leads",
-                      value: snapshot?.highScoreLeads ?? 0,
-                    },
-                    {
-                      label: "Pipeline ₦",
-                      value: Math.round(snapshot?.pipelineValue ?? 0),
-                    },
-                  ].map((m) => (
-                    <div key={m.label} style={card}>
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: 12,
-                          opacity: 0.55,
-                        }}
-                      >
-                        {m.label}
-                      </p>
-                      <p
-                        style={{
-                          margin: "6px 0 0",
-                          fontSize: 22,
-                          fontWeight: 700,
-                        }}
-                      >
-                        {m.value}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-
-                <h2 style={{ fontSize: 15, margin: "0 0 10px" }}>
-                  Pipeline by stage
-                </h2>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 24 }}>
-                  {STAGES.map((st) => (
-                    <span
-                      key={st}
+                  <div
+                    style={{
+                      background: "#d4c4f0",
+                      borderRadius: 20,
+                      padding: "24px 24px 20px",
+                      position: "relative",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <h1
                       style={{
-                        fontSize: 12,
-                        padding: "6px 10px",
-                        borderRadius: 999,
-                        background: "rgba(196,165,116,0.12)",
-                        border: "1px solid rgba(196,165,116,0.25)",
+                        margin: 0,
+                        fontSize: 28,
+                        fontWeight: 700,
+                        letterSpacing: "-0.02em",
                       }}
                     >
-                      {st}:{" "}
-                      {(snapshot?.byStage && snapshot.byStage[st]) ||
-                        leads.filter((l) => l.stage === st).length}
-                    </span>
-                  ))}
+                      {greeting()}, {name}
+                    </h1>
+                    <p
+                      style={{
+                        margin: "10px 0 0",
+                        fontSize: 15,
+                        color: C.ink,
+                        opacity: 0.85,
+                        lineHeight: 1.45,
+                        maxWidth: 420,
+                      }}
+                    >
+                      {needsCount > 0
+                        ? `${needsCount} thing${needsCount === 1 ? "" : "s"} need you today. Start with what needs you.`
+                        : "You’re clear for now. New website enquiries will show up here."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const el = document.getElementById("needs-you");
+                        el?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      style={{
+                        marginTop: 16,
+                        background: C.ink,
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: 999,
+                        padding: "10px 18px",
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Start with what needs you ↓
+                    </button>
+                  </div>
+
+                  <div
+                    style={{
+                      background: C.accent,
+                      borderRadius: 20,
+                      padding: 20,
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <p style={{ margin: 0, fontSize: 12, fontWeight: 600, opacity: 0.7 }}>
+                      Open pipeline
+                    </p>
+                    <p style={{ margin: "6px 0 0", fontSize: 32, fontWeight: 800 }}>
+                      {snapshot?.leadCount ?? leads.length}
+                    </p>
+                    <p style={{ margin: "4px 0 0", fontSize: 13, opacity: 0.75 }}>
+                      {snapshot?.highScoreLeads ?? 0} hot ·{" "}
+                      {snapshot?.openTasks ?? openTasks.length} open tasks
+                    </p>
+                    <p style={{ margin: "12px 0 0", fontSize: 13, fontWeight: 600 }}>
+                      ₦{Math.round(snapshot?.pipelineValue ?? 0).toLocaleString()}
+                      <span style={{ fontWeight: 500, opacity: 0.7 }}> value</span>
+                    </p>
+                  </div>
                 </div>
 
-                <h2 style={{ fontSize: 15, margin: "0 0 10px" }}>
-                  Needs attention
-                </h2>
-                {leads
-                  .filter(
-                    (l) =>
-                      (l.score_band === "high" || (l.score || 0) >= 70) &&
-                      l.stage !== "won" &&
-                      l.stage !== "lost"
-                  )
-                  .slice(0, 5)
-                  .map((l) => (
-                    <div key={l.id} style={card}>
-                      <strong>{l.title}</strong>
-                      <p style={{ margin: "6px 0 0", fontSize: 13, opacity: 0.7 }}>
-                        Score {l.score ?? "—"} · {l.stage}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "minmax(0,1.2fr) minmax(240px,0.8fr)",
+                    gap: 16,
+                  }}
+                  className="bos-home-grid"
+                >
+                  {/* Needs you */}
+                  <div id="needs-you">
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        marginBottom: 10,
+                      }}
+                    >
+                      <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
+                        Needs you{" "}
+                        <span
+                          style={{
+                            background: C.accent,
+                            borderRadius: 999,
+                            padding: "2px 8px",
+                            fontSize: 12,
+                            marginLeft: 4,
+                          }}
+                        >
+                          {needsCount}
+                        </span>
+                      </h2>
+                      <span
+                        style={{
+                          fontSize: 12,
+                          color: C.muted,
+                          background: C.card,
+                          border: `1px solid ${C.line}`,
+                          borderRadius: 999,
+                          padding: "4px 10px",
+                        }}
+                      >
+                        One at a time
+                      </span>
+                    </div>
+
+                    {needsYou.length === 0 && (
+                      <div
+                        style={{
+                          background: C.card,
+                          borderRadius: 16,
+                          border: `1px solid ${C.line}`,
+                          padding: 24,
+                          color: C.muted,
+                          fontSize: 14,
+                        }}
+                      >
+                        Nothing urgent. When someone enquires on your site, it
+                        lands here with a score and a follow-up task.
+                      </div>
+                    )}
+
+                    {needsYou.map((item) => (
+                      <div
+                        key={item.id}
+                        style={{
+                          background: C.card,
+                          borderRadius: 16,
+                          border: `1px solid ${C.line}`,
+                          padding: "14px 16px",
+                          marginBottom: 10,
+                          display: "flex",
+                          flexWrap: "wrap",
+                          gap: 12,
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: "1 1 180px" }}>
+                          <p
+                            style={{
+                              margin: 0,
+                              fontWeight: 600,
+                              fontSize: 14,
+                              lineHeight: 1.35,
+                            }}
+                          >
+                            {item.title}
+                          </p>
+                          <p
+                            style={{
+                              margin: "4px 0 0",
+                              fontSize: 12,
+                              color: C.muted,
+                            }}
+                          >
+                            {item.sub}
+                            {item.band ? (
+                              <span style={{ color: bandColor(item.band) }}>
+                                {" "}
+                                · {item.band}
+                              </span>
+                            ) : null}
+                          </p>
+                        </div>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          {item.kind === "lead" && item.leadId && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void setStage(item.leadId!, "qualified")
+                                }
+                                style={{
+                                  background: C.accent,
+                                  border: "none",
+                                  borderRadius: 999,
+                                  padding: "8px 14px",
+                                  fontWeight: 700,
+                                  fontSize: 12,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Qualify
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void setStage(item.leadId!, "won")}
+                                style={{
+                                  background: C.card,
+                                  border: `1px solid ${C.line}`,
+                                  borderRadius: 999,
+                                  padding: "8px 14px",
+                                  fontWeight: 600,
+                                  fontSize: 12,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Mark won
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void setStage(item.leadId!, "lost")
+                                }
+                                style={{
+                                  background: "transparent",
+                                  border: "none",
+                                  color: C.muted,
+                                  fontSize: 12,
+                                  cursor: "pointer",
+                                  padding: "8px 6px",
+                                }}
+                              >
+                                Not now
+                              </button>
+                            </>
+                          )}
+                          {item.kind === "task" && (
+                            <button
+                              type="button"
+                              onClick={() => setNav("tasks")}
+                              style={{
+                                background: C.accent,
+                                border: "none",
+                                borderRadius: 999,
+                                padding: "8px 14px",
+                                fontWeight: 700,
+                                fontSize: 12,
+                                cursor: "pointer",
+                              }}
+                            >
+                              Open tasks
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Funnel / snapshot */}
+                  <div>
+                    <h2 style={{ margin: "0 0 10px", fontSize: 16, fontWeight: 700 }}>
+                      Your funnel
+                    </h2>
+                    <div
+                      style={{
+                        background: C.card,
+                        borderRadius: 16,
+                        border: `1px solid ${C.line}`,
+                        padding: 16,
+                      }}
+                    >
+                      {[
+                        {
+                          label: "All leads",
+                          n: snapshot?.leadCount ?? leads.length,
+                          max: Math.max(snapshot?.leadCount ?? leads.length, 1),
+                        },
+                        {
+                          label: "Qualified+",
+                          n: leads.filter((l) =>
+                            ["qualified", "proposal", "negotiation", "won"].includes(
+                              l.stage
+                            )
+                          ).length,
+                          max: Math.max(leads.length, 1),
+                        },
+                        {
+                          label: "Won",
+                          n: leads.filter((l) => l.stage === "won").length,
+                          max: Math.max(leads.length, 1),
+                        },
+                        {
+                          label: "Open tasks",
+                          n: openTasks.length,
+                          max: Math.max(tasks.length, 1),
+                        },
+                      ].map((row) => (
+                        <div key={row.label} style={{ marginBottom: 12 }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              fontSize: 13,
+                              marginBottom: 4,
+                            }}
+                          >
+                            <span>{row.label}</span>
+                            <span style={{ fontWeight: 700 }}>{row.n}</span>
+                          </div>
+                          <div
+                            style={{
+                              height: 8,
+                              borderRadius: 999,
+                              background: C.panel,
+                              overflow: "hidden",
+                            }}
+                          >
+                            <div
+                              style={{
+                                height: "100%",
+                                width: `${Math.min(
+                                  100,
+                                  (row.n / row.max) * 100
+                                )}%`,
+                                background: "#7dd3c0",
+                                borderRadius: 999,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                      <p
+                        style={{
+                          margin: "8px 0 0",
+                          fontSize: 12,
+                          color: C.muted,
+                          lineHeight: 1.4,
+                          background: C.panel,
+                          borderRadius: 10,
+                          padding: "10px 12px",
+                        }}
+                      >
+                        Biggest drop: new → qualified. Move hot enquiries with
+                        one tap in Needs you.
                       </p>
                     </div>
-                  ))}
-                {!leads.some(
-                  (l) => l.score_band === "high" || (l.score || 0) >= 70
-                ) && (
-                  <p style={{ opacity: 0.5, fontSize: 14 }}>
-                    No high-priority enquiries yet. Website contact forms land
-                    here automatically.
-                  </p>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* PIPELINE board */}
+            {nav === "pipeline" && (
+              <>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 10,
+                    marginBottom: 16,
+                    alignItems: "center",
+                  }}
+                >
+                  <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, flex: 1 }}>
+                    Pipeline
+                  </h1>
+                  <input
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    placeholder="New lead title…"
+                    style={{
+                      flex: "1 1 180px",
+                      maxWidth: 280,
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      border: `1px solid ${C.line}`,
+                      background: C.card,
+                      fontSize: 14,
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void addLead();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || newTitle.trim().length < 2}
+                    onClick={() => void addLead()}
+                    style={{
+                      background: C.accent,
+                      border: "none",
+                      borderRadius: 12,
+                      padding: "10px 16px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    + New lead
+                  </button>
+                </div>
+                <p style={{ margin: "0 0 16px", color: C.muted, fontSize: 14 }}>
+                  Everything from your website form, from new to won. Move cards
+                  with the stage actions.
+                </p>
+
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 12,
+                    overflowX: "auto",
+                    paddingBottom: 12,
+                  }}
+                >
+                  {STAGES.filter((s) => s.id !== "lost").map((stage) => {
+                    const col = leads.filter((l) => l.stage === stage.id);
+                    return (
+                      <div
+                        key={stage.id}
+                        style={{
+                          minWidth: 220,
+                          maxWidth: 260,
+                          flex: "1 0 220px",
+                          background: C.panel,
+                          borderRadius: 16,
+                          padding: 10,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            padding: "6px 8px 10px",
+                            fontWeight: 700,
+                            fontSize: 13,
+                          }}
+                        >
+                          <span>{stage.label}</span>
+                          <span
+                            style={{
+                              background: C.card,
+                              borderRadius: 999,
+                              padding: "2px 8px",
+                              fontSize: 12,
+                            }}
+                          >
+                            {col.length}
+                          </span>
+                        </div>
+                        {col.map((l) => (
+                          <div
+                            key={l.id}
+                            style={{
+                              background: C.card,
+                              borderRadius: 12,
+                              padding: 12,
+                              marginBottom: 8,
+                              border: `1px solid ${C.line}`,
+                            }}
+                          >
+                            <p
+                              style={{
+                                margin: 0,
+                                fontWeight: 600,
+                                fontSize: 13,
+                                lineHeight: 1.35,
+                              }}
+                            >
+                              {l.title}
+                            </p>
+                            <p
+                              style={{
+                                margin: "6px 0 0",
+                                fontSize: 11,
+                                color: C.muted,
+                              }}
+                            >
+                              {contactLabel(l) || l.source || "—"}
+                              {typeof l.score === "number"
+                                ? ` · ${l.score}`
+                                : ""}
+                            </p>
+                            <div
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                gap: 4,
+                                marginTop: 8,
+                              }}
+                            >
+                              {STAGES.filter((s) => s.id !== l.stage)
+                                .slice(0, 3)
+                                .map((s) => (
+                                  <button
+                                    key={s.id}
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void setStage(l.id, s.id)}
+                                    style={{
+                                      fontSize: 10,
+                                      padding: "4px 8px",
+                                      borderRadius: 8,
+                                      border: `1px solid ${C.line}`,
+                                      background: C.panel,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    → {s.label}
+                                  </button>
+                                ))}
+                            </div>
+                          </div>
+                        ))}
+                        {col.length === 0 && (
+                          <p
+                            style={{
+                              fontSize: 12,
+                              color: C.muted,
+                              padding: 8,
+                              margin: 0,
+                            }}
+                          >
+                            Empty
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            {/* TASKS */}
+            {nav === "tasks" && (
+              <>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 10,
+                    marginBottom: 16,
+                    alignItems: "center",
+                  }}
+                >
+                  <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, flex: 1 }}>
+                    Tasks
+                  </h1>
+                  <input
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    placeholder="New task…"
+                    style={{
+                      flex: "1 1 180px",
+                      maxWidth: 280,
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      border: `1px solid ${C.line}`,
+                      background: C.card,
+                      fontSize: 14,
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void addTask();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || newTitle.trim().length < 2}
+                    onClick={() => void addTask()}
+                    style={{
+                      background: C.accent,
+                      border: "none",
+                      borderRadius: 12,
+                      padding: "10px 16px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    + Task
+                  </button>
+                </div>
+                {tasks.map((t) => (
+                  <div
+                    key={t.id}
+                    style={{
+                      background: C.card,
+                      borderRadius: 14,
+                      border: `1px solid ${C.line}`,
+                      padding: 16,
+                      marginBottom: 10,
+                    }}
+                  >
+                    <p style={{ margin: 0, fontWeight: 600 }}>{t.title}</p>
+                    <p
+                      style={{
+                        margin: "6px 0 0",
+                        fontSize: 13,
+                        color: C.muted,
+                      }}
+                    >
+                      {t.status} · {t.priority}
+                      {t.description ? ` · ${t.description.slice(0, 80)}` : ""}
+                    </p>
+                  </div>
+                ))}
+                {tasks.length === 0 && (
+                  <p style={{ color: C.muted }}>No tasks yet.</p>
                 )}
               </>
             )}
 
-            {(tab === "leads" || tab === "tasks") && (
-              <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-                <input
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder={
-                    tab === "leads" ? "New lead title…" : "New task…"
-                  }
-                  style={inputStyle}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      if (tab === "leads") void addLead();
-                      else void addTask();
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={busy || newTitle.trim().length < 2}
-                  onClick={() =>
-                    tab === "leads" ? void addLead() : void addTask()
-                  }
-                  style={btnPrimary}
-                >
-                  Add
-                </button>
-              </div>
-            )}
-
-            {tab === "leads" &&
-              leads.map((l) => {
-                const c = l.bos_contacts;
-                const contact =
-                  [c?.first_name, c?.last_name].filter(Boolean).join(" ") ||
-                  c?.email ||
-                  c?.phone ||
-                  "";
-                return (
-                  <div key={l.id} style={card}>
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        gap: 8,
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <strong style={{ fontSize: 15 }}>{l.title}</strong>
-                      <span
-                        style={{
-                          fontSize: 12,
-                          color: bandColor(l.score_band),
-                          fontWeight: 600,
-                        }}
-                      >
-                        {typeof l.score === "number"
-                          ? `Score ${l.score}`
-                          : ""}
-                        {l.score_band ? ` · ${l.score_band}` : ""}
-                      </span>
-                    </div>
-                    {contact && (
-                      <p
-                        style={{
-                          margin: "8px 0 0",
-                          fontSize: 13,
-                          opacity: 0.75,
-                        }}
-                      >
-                        {contact}
-                        {c?.email ? ` · ${c.email}` : ""}
-                        {c?.phone ? ` · ${c.phone}` : ""}
-                      </p>
-                    )}
-                    {l.notes && (
-                      <p
-                        style={{
-                          margin: "8px 0 0",
-                          fontSize: 12,
-                          opacity: 0.55,
-                          whiteSpace: "pre-wrap",
-                        }}
-                      >
-                        {l.notes.slice(0, 280)}
-                      </p>
-                    )}
-                    <div
-                      style={{
-                        marginTop: 12,
-                        display: "flex",
-                        flexWrap: "wrap",
-                        gap: 6,
-                      }}
-                    >
-                      {STAGES.map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void setStage(l.id, st)}
-                          style={{
-                            ...btnSecondary,
-                            padding: "6px 10px",
-                            fontSize: 11,
-                            background:
-                              l.stage === st ? "#c4a574" : "transparent",
-                            color: l.stage === st ? "#0c0f14" : "#f4f1ea",
-                            borderColor:
-                              l.stage === st
-                                ? "#c4a574"
-                                : "rgba(255,255,255,0.12)",
-                          }}
-                        >
-                          {st}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-
-            {tab === "tasks" &&
-              tasks.map((t) => (
-                <div key={t.id} style={card}>
-                  <strong>{t.title}</strong>
-                  <p
+            {/* ACTIVITY */}
+            {nav === "activity" && (
+              <>
+                <h1 style={{ margin: "0 0 8px", fontSize: 22, fontWeight: 700 }}>
+                  Activity
+                </h1>
+                <p style={{ margin: "0 0 16px", color: C.muted, fontSize: 14 }}>
+                  Recorded automations and CRM events for this site.
+                </p>
+                {activity.map((a) => (
+                  <div
+                    key={a.id}
                     style={{
-                      margin: "6px 0 0",
-                      fontSize: 13,
-                      opacity: 0.65,
+                      background: C.card,
+                      borderRadius: 14,
+                      border: `1px solid ${C.line}`,
+                      padding: 16,
+                      marginBottom: 10,
                     }}
                   >
-                    {t.status} · {t.priority}
-                    {t.due_at
-                      ? ` · due ${new Date(t.due_at).toLocaleDateString()}`
-                      : ""}
-                  </p>
-                </div>
-              ))}
-
-            {tab === "activity" && (
-              <>
-                <p
-                  style={{
-                    fontSize: 13,
-                    opacity: 0.6,
-                    marginBottom: 16,
-                    lineHeight: 1.45,
-                  }}
-                >
-                  Recorded events from website enquiries, stage changes, and
-                  automations. This is your audit trail for this site.
-                </p>
-                {activity.length === 0 && (
-                  <p style={{ opacity: 0.5 }}>No activity recorded yet.</p>
-                )}
-                {activity.map((a) => (
-                  <div key={a.id} style={card}>
-                    <strong style={{ fontSize: 14 }}>
+                    <p style={{ margin: 0, fontWeight: 600, fontSize: 14 }}>
                       {eventLabel(a.event_name)}
-                    </strong>
+                    </p>
                     <p
                       style={{
                         margin: "6px 0 0",
                         fontSize: 12,
-                        opacity: 0.55,
+                        color: C.muted,
                       }}
                     >
                       {a.source || "system"}
                       {a.created_at
                         ? ` · ${new Date(a.created_at).toLocaleString()}`
                         : ""}
+                      {a.payload?.score != null
+                        ? ` · score ${String(a.payload.score)}`
+                        : ""}
                     </p>
-                    {a.payload &&
-                    (a.payload.score != null || a.payload.band) ? (
-                        <p
-                          style={{
-                            margin: "6px 0 0",
-                            fontSize: 12,
-                            color: bandColor(String(a.payload.band || "")),
-                          }}
-                        >
-                          Score {String(a.payload.score ?? "—")}
-                          {a.payload.band
-                            ? ` (${String(a.payload.band)})`
-                            : ""}
-                        </p>
-                      ) : null}
                   </div>
                 ))}
+                {activity.length === 0 && (
+                  <p style={{ color: C.muted }}>No activity yet.</p>
+                )}
               </>
             )}
           </>
         )}
-      </main>
+      </div>
+
+      <style>{`
+        @media (max-width: 820px) {
+          .bos-side {
+            position: fixed !important;
+            left: ${mobileNav ? "0" : "-260px"};
+            transition: left 0.2s;
+            box-shadow: ${mobileNav ? "8px 0 24px rgba(0,0,0,0.12)" : "none"};
+          }
+          .bos-menu-btn { display: inline-block !important; }
+          .bos-hero, .bos-home-grid {
+            grid-template-columns: 1fr !important;
+          }
+        }
+      `}</style>
+      {mobileNav && (
+        <div
+          onClick={() => setMobileNav(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.25)",
+            zIndex: 15,
+          }}
+        />
+      )}
     </div>
   );
 }
