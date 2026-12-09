@@ -633,7 +633,7 @@ export default function BusinessOsPage() {
                         : ""}
                     </p>
                     {a.payload &&
-                      (a.payload.score != null || a.payload.band) && (
+                    (a.payload.score != null || a.payload.band) ? (
                         <p
                           style={{
                             margin: "6px 0 0",
@@ -646,7 +646,7 @@ export default function BusinessOsPage() {
                             ? ` (${String(a.payload.band)})`
                             : ""}
                         </p>
-                      )}
+                      ) : null}
                   </div>
                 ))}
               </>
