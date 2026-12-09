@@ -124,6 +124,7 @@ function eventLabel(name: string) {
     "enquiry.received": "Website enquiry captured",
     "lead.created": "Lead created",
     "lead.stage_changed": "Stage updated",
+    "task.status_changed": "Task completed",
   };
   return map[name] || name;
 }
@@ -258,7 +259,33 @@ export default function BusinessOsPage() {
     }
   }
 
-  const openTasks = tasks.filter(
+  async function completeTask(taskId: string) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/business/crm/tasks?${qs}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ access, jobId, taskId, status: "done" }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "Could not complete task");
+      await load();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function waLink(phone?: string, text?: string) {
+    if (!phone) return null;
+    const digits = phone.replace(/\D/g, "");
+    if (digits.length < 7) return null;
+    const q = text ? `?text=${encodeURIComponent(text)}` : "";
+    return `https://wa.me/${digits}${q}`;
+  }
+
+    const openTasks = tasks.filter(
     (t) => t.status === "open" || t.status === "in_progress"
   );
 
@@ -269,8 +296,11 @@ export default function BusinessOsPage() {
       title: string;
       sub: string;
       leadId?: string;
+      taskId?: string;
       score?: number;
       band?: string;
+      email?: string;
+      phone?: string;
     }[] = [];
 
     for (const l of leads) {
@@ -288,6 +318,8 @@ export default function BusinessOsPage() {
           leadId: l.id,
           score: l.score,
           band: l.score_band,
+          email: l.bos_contacts?.email || undefined,
+          phone: l.bos_contacts?.phone || undefined,
         });
       }
     }
@@ -298,6 +330,7 @@ export default function BusinessOsPage() {
           kind: "task",
           title: t.title,
           sub: `${t.priority} task`,
+          taskId: t.id,
         });
       }
     }
@@ -739,6 +772,41 @@ export default function BusinessOsPage() {
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                           {item.kind === "lead" && item.leadId && (
                             <>
+                              {waLink(item.phone, `Hi, following up from your website enquiry.`) && (
+                                <a
+                                  href={waLink(item.phone, `Hi, following up from your website enquiry.`)!}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  style={{
+                                    background: "#25D366",
+                                    color: "#fff",
+                                    borderRadius: 999,
+                                    padding: "8px 14px",
+                                    fontWeight: 700,
+                                    fontSize: 12,
+                                    textDecoration: "none",
+                                  }}
+                                >
+                                  WhatsApp
+                                </a>
+                              )}
+                              {item.email && (
+                                <a
+                                  href={`mailto:${item.email}?subject=${encodeURIComponent("Following up on your enquiry")}`}
+                                  style={{
+                                    background: C.card,
+                                    border: `1px solid ${C.line}`,
+                                    borderRadius: 999,
+                                    padding: "8px 14px",
+                                    fontWeight: 600,
+                                    fontSize: 12,
+                                    textDecoration: "none",
+                                    color: C.ink,
+                                  }}
+                                >
+                                  Email
+                                </a>
+                              )}
                               <button
                                 type="button"
                                 disabled={busy}
@@ -792,10 +860,11 @@ export default function BusinessOsPage() {
                               </button>
                             </>
                           )}
-                          {item.kind === "task" && (
+                          {item.kind === "task" && item.taskId && (
                             <button
                               type="button"
-                              onClick={() => setNav("tasks")}
+                              disabled={busy}
+                              onClick={() => void completeTask(item.taskId!)}
                               style={{
                                 background: C.accent,
                                 border: "none",
@@ -806,7 +875,7 @@ export default function BusinessOsPage() {
                                 cursor: "pointer",
                               }}
                             >
-                              Open tasks
+                              Done
                             </button>
                           )}
                         </div>
@@ -1149,19 +1218,44 @@ export default function BusinessOsPage() {
                       border: `1px solid ${C.line}`,
                       padding: 16,
                       marginBottom: 10,
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: 12,
+                      alignItems: "center",
+                      justifyContent: "space-between",
                     }}
                   >
-                    <p style={{ margin: 0, fontWeight: 600 }}>{t.title}</p>
-                    <p
-                      style={{
-                        margin: "6px 0 0",
-                        fontSize: 13,
-                        color: C.muted,
-                      }}
-                    >
-                      {t.status} · {t.priority}
-                      {t.description ? ` · ${t.description.slice(0, 80)}` : ""}
-                    </p>
+                    <div style={{ minWidth: 0, flex: "1 1 200px" }}>
+                      <p style={{ margin: 0, fontWeight: 600 }}>{t.title}</p>
+                      <p
+                        style={{
+                          margin: "6px 0 0",
+                          fontSize: 13,
+                          color: C.muted,
+                        }}
+                      >
+                        {t.status} · {t.priority}
+                        {t.description ? ` · ${t.description.slice(0, 80)}` : ""}
+                      </p>
+                    </div>
+                    {(t.status === "open" || t.status === "in_progress") && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void completeTask(t.id)}
+                        style={{
+                          background: C.accent,
+                          border: "none",
+                          borderRadius: 999,
+                          padding: "8px 14px",
+                          fontWeight: 700,
+                          fontSize: 12,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Done
+                      </button>
+                    )}
                   </div>
                 ))}
                 {tasks.length === 0 && (
