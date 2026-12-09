@@ -429,7 +429,7 @@ export default function BusinessOsPage() {
           ))}
         </nav>
 
-        <div style={{ padding: 10, displayTop: `1px solid ${C.line}`, marginTop: 12 }}>
+        <div style={{ padding: 10, borderTop: `1px solid ${C.line}`, marginTop: 12 }}>
           <a
             href={`/dashboard?access=${encodeURIComponent(access)}`}
             style={{
