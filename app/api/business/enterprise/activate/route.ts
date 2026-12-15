@@ -8,18 +8,14 @@ import {
   activateEntitlement,
   getEnterpriseModule,
   requestActivation,
-  formatNgn,
 } from "@/lib/businessOs/enterprise";
+import { formatMoney, fromNgn, getCurrency } from "@/lib/businessOs/currency";
 
 export const runtime = "nodejs";
 
 /**
  * POST { access, jobId, moduleKey, mode?: "request" | "confirm", paymentRef? }
- *
- * - mode=request (default): creates pending_payment entitlement; returns amount for Paystack
- * - mode=confirm: marks active after verified payment
- *   In production: only call confirm from Paystack webhook with verified signature.
- *   GOKE_ENTERPRISE_ALLOW_DIRECT_ACTIVATE=true enables owner self-confirm for staging.
+ * Amounts returned in workspace currency; price_ngn stored for ledger consistency.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -52,6 +48,9 @@ export async function POST(req: NextRequest) {
       capability: "workspace.admin",
     });
 
+    const currency = (ctx.currency || "NGN").toUpperCase();
+    const meta = getCurrency(currency);
+
     if (mode === "confirm") {
       const allowDirect =
         process.env.GOKE_ENTERPRISE_ALLOW_DIRECT_ACTIVATE === "true";
@@ -69,15 +68,17 @@ export async function POST(req: NextRequest) {
         tenantId: ctx.tenantId,
         moduleKey: mod.key,
         paymentRef,
-        expiresAt: mod.monthlyNgn > 0
-          ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
-          : null,
+        expiresAt:
+          mod.monthlyNgn > 0
+            ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+            : null,
       });
 
       return NextResponse.json({
         ok: true,
         entitlement: row,
         module: mod,
+        currency,
         message: `${mod.name} is active on this Business OS workspace.`,
       });
     }
@@ -88,25 +89,37 @@ export async function POST(req: NextRequest) {
       paymentRef,
     });
 
+    const displayAmount = fromNgn(mod.priceNgn, currency);
+
     return NextResponse.json({
       ok: true,
       entitlement: row,
       module: mod,
+      currency,
       amountNgn: mod.priceNgn,
-      amountLabel: formatNgn(mod.priceNgn),
+      amount: displayAmount,
+      amountLabel: formatMoney(mod.priceNgn, currency),
       monthlyNgn: mod.monthlyNgn,
-      monthlyLabel: mod.monthlyNgn ? formatNgn(mod.monthlyNgn) : null,
+      monthly: mod.monthlyNgn ? fromNgn(mod.monthlyNgn, currency) : 0,
+      monthlyLabel: mod.monthlyNgn
+        ? formatMoney(mod.monthlyNgn, currency)
+        : null,
       paystack: {
-        // Client / server can initialise Paystack with these fields
+        // Prefer NGN/GHS/ZAR/USD when Paystack supports them; else amountNgn
         email: ctx.email,
         amountKobo: Math.round(mod.priceNgn * 100),
+        currency: "NGN",
+        displayCurrency: currency,
+        displayAmount,
         metadata: {
           type: "goke_enterprise_module",
           moduleKey: mod.key,
           tenantId: ctx.tenantId,
           jobId: ctx.jobId,
+          workspaceCurrency: currency,
         },
       },
+      currencyMeta: { code: meta.code, symbol: meta.symbol, name: meta.name },
       message: `Activation pending payment for ${mod.name}.`,
     });
   } catch (err: unknown) {
