@@ -73,16 +73,17 @@ export const SITE_ENQUIRY_RUNTIME = `
       var btn=form.querySelector('[type="submit"]');
       var prev=btn?btn.textContent:"";
       if(btn){btn.disabled=true;btn.textContent="Sending…";}
-
       postEnquiry(data).then(function(r){
         if(btn){btn.disabled=false;btn.textContent=prev||"Send";}
-        openWa(text);
-        if(r.ok){
+        if(r&&r.ok){
           try{form.reset();}catch(e){}
           var note=form.querySelector("[data-enquiry-status]");
-          if(note) note.textContent="Received — we will follow up shortly.";
-        }else if(!r.skipped){
-          /* WhatsApp still opened; CRM write failed silently for visitor */
+          if(note) note.textContent="Thanks — we received your message.";
+          else alert("Thanks — we received your message.");
+        } else {
+          var note2=form.querySelector("[data-enquiry-status]");
+          if(note2) note2.textContent="Could not send. Try WhatsApp or email.";
+          openWa(text);
         }
       });
     });
@@ -97,8 +98,33 @@ export const SITE_ENQUIRY_RUNTIME = `
 })();
 `;
 
+/** Minimal contact block injected when the generated site has no form. */
+const DEFAULT_CONTACT_FORM_HTML = `
+<section id="goke-contact" data-goke-injected-form style="margin:3rem auto;max-width:32rem;padding:1.5rem;border:1px solid rgba(0,0,0,.08);border-radius:1rem;background:#fff">
+  <h2 style="margin:0 0 .35rem;font-size:1.25rem">Get in touch</h2>
+  <p style="margin:0 0 1rem;opacity:.7;font-size:.95rem">Send a message — it goes straight to the business dashboard.</p>
+  <form id="contact-form" data-goke-enquiry style="display:grid;gap:.75rem">
+    <p data-enquiry-status class="goke-enquiry-status" style="font-size:.9rem;opacity:.75;min-height:1.2em;margin:0"></p>
+    <label style="display:grid;gap:.25rem;font-size:.85rem">Name
+      <input name="name" autocomplete="name" style="padding:.65rem .75rem;border-radius:.5rem;border:1px solid rgba(0,0,0,.15);font:inherit"/>
+    </label>
+    <label style="display:grid;gap:.25rem;font-size:.85rem">Email
+      <input name="email" type="email" autocomplete="email" style="padding:.65rem .75rem;border-radius:.5rem;border:1px solid rgba(0,0,0,.15);font:inherit"/>
+    </label>
+    <label style="display:grid;gap:.25rem;font-size:.85rem">Phone / WhatsApp
+      <input name="phone" type="tel" autocomplete="tel" style="padding:.65rem .75rem;border-radius:.5rem;border:1px solid rgba(0,0,0,.15);font:inherit"/>
+    </label>
+    <label style="display:grid;gap:.25rem;font-size:.85rem">Message
+      <textarea name="message" rows="4" style="padding:.65rem .75rem;border-radius:.5rem;border:1px solid rgba(0,0,0,.15);font:inherit;resize:vertical"></textarea>
+    </label>
+    <button type="submit" style="padding:.75rem 1rem;border:none;border-radius:.75rem;background:#1a1f18;color:#fff;font:inherit;font-weight:600;cursor:pointer">Send message</button>
+  </form>
+</section>
+`;
+
 /**
- * Stamp job id + API base on HTML bodies and append enquiry runtime to script.js.
+ * Stamp job id + API base on HTML bodies, ensure a contact form exists,
+ * and append enquiry runtime to script.js.
  * Call after generateSite() when jobId is known.
  */
 export function stampBusinessOsOnSiteFiles(
@@ -113,6 +139,13 @@ export function stampBusinessOsOnSiteFiles(
     .trim();
 
   const out: Record<string, string> = { ...files };
+
+  // Prefer index.html for form injection; fall back to first html file
+  const htmlNames = Object.keys(out).filter(
+    (n) => n.endsWith(".html") && typeof out[n] === "string"
+  );
+  const primaryHtml =
+    htmlNames.find((n) => /(^|\/)index\.html$/i.test(n)) || htmlNames[0];
 
   for (const [name, content] of Object.entries(out)) {
     if (!name.endsWith(".html") || typeof content !== "string") continue;
@@ -143,7 +176,7 @@ export function stampBusinessOsOnSiteFiles(
       }
     }
 
-    // Status line under contact form if missing
+    // Status line under existing contact form if missing
     if (
       /id=["']contact-form["']/i.test(html) &&
       !/data-enquiry-status/i.test(html)
@@ -152,6 +185,24 @@ export function stampBusinessOsOnSiteFiles(
         /(id=["']contact-form["'][^>]*>)/i,
         `$1\n<p data-enquiry-status class="goke-enquiry-status" style="font-size:.9rem;opacity:.75;min-height:1.2em"></p>`
       );
+    }
+
+    // Inject default form once on primary page if site has no enquiry form
+    if (
+      name === primaryHtml &&
+      !/id=["']contact-form["']/i.test(html) &&
+      !/id=["']goke-enquiry-form["']/i.test(html) &&
+      !/data-goke-enquiry/i.test(html) &&
+      !/data-goke-injected-form/i.test(html)
+    ) {
+      if (/<\/body>/i.test(html)) {
+        html = html.replace(
+          /<\/body>/i,
+          `${DEFAULT_CONTACT_FORM_HTML}\n</body>`
+        );
+      } else {
+        html = html + DEFAULT_CONTACT_FORM_HTML;
+      }
     }
 
     out[name] = html;
