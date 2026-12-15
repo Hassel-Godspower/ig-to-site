@@ -277,6 +277,24 @@ export default function BusinessOsPage() {
     }
   }
 
+  async function reopenTask(taskId: string) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/business/crm/tasks?${qs}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ access, jobId, taskId, status: "open" }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "Could not reopen task");
+      await load();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function waLink(phone?: string, text?: string) {
     if (!phone) return null;
     const digits = phone.replace(/\D/g, "");
@@ -1254,6 +1272,24 @@ export default function BusinessOsPage() {
                         }}
                       >
                         Done
+                      </button>
+                    )}
+                    {(t.status === "done" || t.status === "cancelled") && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void reopenTask(t.id)}
+                        style={{
+                          background: C.card,
+                          border: `1px solid ${C.line}`,
+                          borderRadius: 999,
+                          padding: "8px 14px",
+                          fontWeight: 600,
+                          fontSize: 12,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Reopen
                       </button>
                     )}
                   </div>
