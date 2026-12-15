@@ -50,6 +50,9 @@ export type TenantContext = {
   role: BosRole;
   industry: BosIndustry;
   modules: string[];
+  /** ISO 4217 — owner-chosen display & pricing currency */
+  currency: string;
+  timezone: string;
 };
 
 export type BusinessTenant = {

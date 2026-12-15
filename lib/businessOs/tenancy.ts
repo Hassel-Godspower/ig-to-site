@@ -15,6 +15,8 @@ function mapTenantRow(row: Record<string, unknown>): {
   industry: BosIndustry;
   ownerEmail: string | null;
   modules: string[];
+  currency: string;
+  timezone: string;
 } {
   return {
     id: String(row.id),
@@ -23,6 +25,8 @@ function mapTenantRow(row: Record<string, unknown>): {
     industry: (row.industry as BosIndustry) || "general",
     ownerEmail: row.owner_email ? String(row.owner_email).toLowerCase() : null,
     modules: Array.isArray(row.modules) ? (row.modules as string[]) : [],
+    currency: String(row.currency || "NGN").toUpperCase(),
+    timezone: String(row.timezone || "Africa/Lagos"),
   };
 }
 
@@ -90,6 +94,8 @@ export async function requireBosContext(opts: {
         role: "owner",
         industry: t.industry,
         modules: t.modules,
+        currency: t.currency,
+        timezone: t.timezone,
       };
       if (opts.capability && !hasCapability(ctx.role, opts.capability)) {
         throw new BosAuthError(`Missing capability: ${opts.capability}`, 403);
@@ -115,6 +121,8 @@ export async function requireBosContext(opts: {
       role,
       industry: t.industry,
       modules: t.modules,
+      currency: t.currency,
+      timezone: t.timezone,
     };
     if (opts.capability && !hasCapability(ctx.role, opts.capability)) {
       throw new BosAuthError(`Missing capability: ${opts.capability}`, 403);
@@ -151,6 +159,8 @@ export async function requireBosContext(opts: {
     role,
     industry: t.industry,
     modules: t.modules,
+    currency: t.currency,
+    timezone: t.timezone,
   };
 
   if (opts.capability && !hasCapability(ctx.role, opts.capability)) {
