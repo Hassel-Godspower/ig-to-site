@@ -5,10 +5,11 @@ import {
   requireBosContext,
 } from "@/lib/businessOs";
 import { catalogWithStatus } from "@/lib/businessOs/enterprise";
+import { formatMoney, fromNgn, getCurrency } from "@/lib/businessOs/currency";
 
 export const runtime = "nodejs";
 
-/** GET catalog + activation status for this site’s Business OS tenant */
+/** GET catalog + activation status, prices in workspace currency */
 export async function GET(req: NextRequest) {
   try {
     const access =
@@ -21,11 +22,29 @@ export async function GET(req: NextRequest) {
       capability: "workspace.read",
     });
 
-    const modules = await catalogWithStatus(ctx.tenantId);
+    const currency = (ctx.currency || "NGN").toUpperCase();
+    const meta = getCurrency(currency);
+    const raw = await catalogWithStatus(ctx.tenantId);
+
+    const modules = raw.map((m) => ({
+      ...m,
+      priceNgn: m.priceNgn,
+      monthlyNgn: m.monthlyNgn,
+      price: fromNgn(m.priceNgn, currency),
+      monthly: m.monthlyNgn ? fromNgn(m.monthlyNgn, currency) : 0,
+      priceLabel: formatMoney(m.priceNgn, currency),
+      monthlyLabel: m.monthlyNgn
+        ? formatMoney(m.monthlyNgn, currency) + "/mo"
+        : null,
+      currency,
+    }));
+
     return NextResponse.json({
       modules,
       tenantId: ctx.tenantId,
-      note: "Enterprise modules run on gòke only. They are never included in site ZIP / GitHub publish.",
+      currency,
+      currencyMeta: { code: meta.code, symbol: meta.symbol, name: meta.name },
+      note: "Enterprise modules run on gòke only. They are never included in site ZIP / GitHub publish. Display amounts use your workspace currency; gateway settlement may differ.",
     });
   } catch (err: unknown) {
     const status = err instanceof BosAuthError ? err.status : 500;
