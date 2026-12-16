@@ -4,47 +4,59 @@ import {
   extractAccessToken,
   requireBosContext,
 } from "@/lib/businessOs";
-import { catalogWithStatus } from "@/lib/businessOs/enterprise";
-import { formatMoney, fromNgn, getCurrency } from "@/lib/businessOs/currency";
+import {
+  catalogWithStatus,
+  detectCurrency,
+  formatMoney,
+  priceInCurrency,
+  type SupportedCurrency,
+} from "@/lib/businessOs/enterprise";
 
 export const runtime = "nodejs";
 
-/** GET catalog + activation status, prices in workspace currency */
 export async function GET(req: NextRequest) {
   try {
     const access =
       extractAccessToken(req) ||
       String(req.nextUrl.searchParams.get("access") || "");
     const jobId = String(req.nextUrl.searchParams.get("jobId") || "").trim();
+    const currency = detectCurrency(
+      req.nextUrl.searchParams.get("currency") ||
+        req.headers.get("x-goke-currency")
+    );
+
     const ctx = await requireBosContext({
       accessToken: access,
       jobId: jobId || null,
       capability: "workspace.read",
     });
 
-    const currency = (ctx.currency || "NGN").toUpperCase();
-    const meta = getCurrency(currency);
-    const raw = await catalogWithStatus(ctx.tenantId);
-
-    const modules = raw.map((m) => ({
-      ...m,
-      priceNgn: m.priceNgn,
-      monthlyNgn: m.monthlyNgn,
-      price: fromNgn(m.priceNgn, currency),
-      monthly: m.monthlyNgn ? fromNgn(m.monthlyNgn, currency) : 0,
-      priceLabel: formatMoney(m.priceNgn, currency),
-      monthlyLabel: m.monthlyNgn
-        ? formatMoney(m.monthlyNgn, currency) + "/mo"
-        : null,
-      currency,
-    }));
+    const modules = await catalogWithStatus(ctx.tenantId, currency);
+    const priced = modules.map((m) => {
+      const one = priceInCurrency(m.priceUsdCents, currency as SupportedCurrency);
+      const month = priceInCurrency(
+        m.monthlyUsdCents,
+        currency as SupportedCurrency
+      );
+      return {
+        ...m,
+        priceLabel: formatMoney(m.priceUsdCents, currency),
+        monthlyLabel: m.monthlyUsdCents
+          ? formatMoney(m.monthlyUsdCents, currency)
+          : null,
+        priceUsdCents: m.priceUsdCents,
+        amountMinor: one.amountMinor,
+        monthlyAmountMinor: month.amountMinor,
+        currency,
+      };
+    });
 
     return NextResponse.json({
-      modules,
-      tenantId: ctx.tenantId,
+      modules: priced,
       currency,
-      currencyMeta: { code: meta.code, symbol: meta.symbol, name: meta.name },
-      note: "Enterprise modules run on gòke only. They are never included in site ZIP / GitHub publish. Display amounts use your workspace currency; gateway settlement may differ.",
+      tenantId: ctx.tenantId,
+      availableWorldwide: true,
+      note: "Enterprise modules run on gòke only and are available worldwide. They are never included in site ZIP / GitHub publish.",
     });
   } catch (err: unknown) {
     const status = err instanceof BosAuthError ? err.status : 500;
