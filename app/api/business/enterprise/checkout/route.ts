@@ -5,8 +5,12 @@ import {
   requireBosContext,
 } from "@/lib/businessOs";
 import { startEnterpriseCheckout } from "@/lib/businessOs/enterprise/checkout";
-import { getEnterpriseModule } from "@/lib/businessOs/enterprise";
-import { formatMoney } from "@/lib/businessOs/currency";
+import {
+  detectCurrency,
+  formatMoney,
+  getEnterpriseModule,
+  type SupportedCurrency,
+} from "@/lib/businessOs/enterprise/catalog";
 
 export const runtime = "nodejs";
 
@@ -54,14 +58,18 @@ export async function POST(req: NextRequest) {
       callbackUrl,
     });
 
-    const currency = (ctx.currency || "NGN").toUpperCase();
+    const displayCurrency = detectCurrency(
+      (ctx as { currency?: string }).currency
+    ) as SupportedCurrency;
 
     return NextResponse.json({
       ok: true,
       authorizationUrl: result.authorizationUrl,
       reference: result.reference,
       amountNgn: result.amountNgn,
-      amountLabel: formatMoney(result.amountNgn, currency),
+      amountKobo: result.amountKobo,
+      priceUsdCents: result.priceUsdCents,
+      amountLabel: formatMoney(mod.priceUsdCents, displayCurrency),
       module: mod,
     });
   } catch (err: unknown) {
