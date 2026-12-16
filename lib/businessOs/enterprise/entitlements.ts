@@ -1,7 +1,5 @@
 /**
- * Enterprise entitlements — per Business OS tenant (goke_site_id = job id).
- * Active modules unlock /business/[jobId]/enterprise UI and gated APIs.
- * Never included in site publish/download payloads.
+ * Enterprise entitlements — worldwide, multi-currency metadata.
  */
 
 import { getSupabase } from "@/lib/supabase";
@@ -9,6 +7,7 @@ import {
   ENTERPRISE_CATALOG,
   getEnterpriseModule,
   type EnterpriseModuleKey,
+  type SupportedCurrency,
 } from "./catalog";
 
 export type EntitlementStatus =
@@ -22,10 +21,13 @@ export type EntitlementRow = {
   tenant_id: string;
   module_key: string;
   status: EntitlementStatus;
-  price_ngn: number;
+  price_usd_cents: number;
+  currency: string;
+  amount_minor: number;
   activated_at: string | null;
   expires_at: string | null;
   payment_ref: string | null;
+  payment_provider: string | null;
   created_at: string;
 };
 
@@ -81,95 +83,49 @@ export async function requireEntitlement(
   }
 }
 
-/**
- * Create a pending entitlement (payment not yet confirmed).
- * Idempotent: if already active, returns existing; if pending, updates price.
- */
 export async function requestActivation(opts: {
   tenantId: string;
   moduleKey: EnterpriseModuleKey | string;
+  currency?: SupportedCurrency;
+  amountMinor?: number;
   paymentRef?: string | null;
+  paymentProvider?: string | null;
 }): Promise<EntitlementRow> {
   const mod = getEnterpriseModule(opts.moduleKey);
   if (!mod) throw new Error("Unknown enterprise module");
 
-  const db = getSupabase();
-  const existing = await db
-    .from("bos_enterprise_entitlements")
-    .select("*")
-    .eq("tenant_id", opts.tenantId)
-    .eq("module_key", mod.key)
-    .maybeSingle();
-
-  if (existing.data?.status === "active") {
-    return existing.data as EntitlementRow;
-  }
-
-  if (existing.data) {
-    const { data, error } = await db
-      .from("bos_enterprise_entitlements")
-      .update({
-        status: "pending_payment",
-        price_ngn: mod.priceNgn,
-        payment_ref: opts.paymentRef || existing.data.payment_ref,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", existing.data.id)
-      .select("*")
-      .single();
-    if (error) throw new Error(error.message);
-    return data as EntitlementRow;
-  }
-
-  const { data, error } = await db
-    .from("bos_enterprise_entitlements")
-    .insert({
-      tenant_id: opts.tenantId,
-      module_key: mod.key,
-      status: "pending_payment",
-      price_ngn: mod.priceNgn,
-      payment_ref: opts.paymentRef || null,
-    })
-    .select("*")
-    .single();
-  if (error) throw new Error(error.message);
-  return data as EntitlementRow;
-}
-
-/**
- * Mark entitlement active after successful payment (webhook / admin).
- * Optional expires_at for subscription billing.
- */
-export async function activateEntitlement(opts: {
-  tenantId: string;
-  moduleKey: string;
-  paymentRef?: string | null;
-  expiresAt?: string | null;
-}): Promise<EntitlementRow> {
-  const mod = getEnterpriseModule(opts.moduleKey);
-  if (!mod) throw new Error("Unknown enterprise module");
+  const currency = opts.currency || "USD";
+  const amountMinor =
+    typeof opts.amountMinor === "number"
+      ? opts.amountMinor
+      : mod.priceUsdCents;
 
   const db = getSupabase();
-  const now = new Date().toISOString();
-
   const { data: existing } = await db
     .from("bos_enterprise_entitlements")
-    .select("id")
+    .select("*")
     .eq("tenant_id", opts.tenantId)
     .eq("module_key", mod.key)
     .maybeSingle();
+
+  if (existing?.status === "active") {
+    return existing as EntitlementRow;
+  }
+
+  const patch = {
+    status: "pending_payment" as const,
+    price_usd_cents: mod.priceUsdCents,
+    currency,
+    amount_minor: amountMinor,
+    payment_ref: opts.paymentRef || existing?.payment_ref || null,
+    payment_provider: opts.paymentProvider || existing?.payment_provider || null,
+    updated_at: new Date().toISOString(),
+  };
 
   if (existing?.id) {
     const { data, error } = await db
       .from("bos_enterprise_entitlements")
-      .update({
-        status: "active",
-        activated_at: now,
-        expires_at: opts.expiresAt || null,
-        payment_ref: opts.paymentRef || null,
-        price_ngn: mod.priceNgn,
-        updated_at: now,
-      })
+      .update(patch)
       .eq("id", existing.id)
       .select("*")
       .single();
@@ -182,11 +138,7 @@ export async function activateEntitlement(opts: {
     .insert({
       tenant_id: opts.tenantId,
       module_key: mod.key,
-      status: "active",
-      price_ngn: mod.priceNgn,
-      activated_at: now,
-      expires_at: opts.expiresAt || null,
-      payment_ref: opts.paymentRef || null,
+      ...patch,
     })
     .select("*")
     .single();
@@ -194,8 +146,104 @@ export async function activateEntitlement(opts: {
   return data as EntitlementRow;
 }
 
-/** Catalog + live status for dashboard UI. */
-export async function catalogWithStatus(tenantId: string) {
+export async function activateEntitlement(opts: {
+  tenantId: string;
+  moduleKey: string;
+  paymentRef?: string | null;
+  paymentProvider?: string | null;
+  expiresAt?: string | null;
+}): Promise<EntitlementRow> {
+  const mod = getEnterpriseModule(opts.moduleKey);
+  if (!mod) throw new Error("Unknown enterprise module");
+
+  const db = getSupabase();
+  const now = new Date().toISOString();
+
+  const { data: existing } = await db
+    .from("bos_enterprise_entitlements")
+    .select("id, currency, amount_minor, price_usd_cents")
+    .eq("tenant_id", opts.tenantId)
+    .eq("module_key", mod.key)
+    .maybeSingle();
+
+  const base = {
+    status: "active" as const,
+    activated_at: now,
+    expires_at:
+      opts.expiresAt ||
+      (mod.monthlyUsdCents > 0
+        ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+        : null),
+    payment_ref: opts.paymentRef || null,
+    payment_provider: opts.paymentProvider || null,
+    price_usd_cents: mod.priceUsdCents,
+    updated_at: now,
+  };
+
+  if (existing?.id) {
+    const { data, error } = await db
+      .from("bos_enterprise_entitlements")
+      .update(base)
+      .eq("id", existing.id)
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return data as EntitlementRow;
+  }
+
+  const { data, error } = await db
+    .from("bos_enterprise_entitlements")
+    .insert({
+      tenant_id: opts.tenantId,
+      module_key: mod.key,
+      currency: "USD",
+      amount_minor: mod.priceUsdCents,
+      ...base,
+    })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  return data as EntitlementRow;
+}
+
+/** Activate by payment_ref from webhook (tenant+module in metadata). */
+export async function activateByPaymentRef(opts: {
+  paymentRef: string;
+  paymentProvider: string;
+  tenantId?: string;
+  moduleKey?: string;
+}): Promise<EntitlementRow | null> {
+  const db = getSupabase();
+
+  if (opts.tenantId && opts.moduleKey) {
+    return activateEntitlement({
+      tenantId: opts.tenantId,
+      moduleKey: opts.moduleKey,
+      paymentRef: opts.paymentRef,
+      paymentProvider: opts.paymentProvider,
+    });
+  }
+
+  const { data: row } = await db
+    .from("bos_enterprise_entitlements")
+    .select("*")
+    .eq("payment_ref", opts.paymentRef)
+    .maybeSingle();
+
+  if (!row) return null;
+
+  return activateEntitlement({
+    tenantId: row.tenant_id,
+    moduleKey: row.module_key,
+    paymentRef: opts.paymentRef,
+    paymentProvider: opts.paymentProvider,
+  });
+}
+
+export async function catalogWithStatus(
+  tenantId: string,
+  currency: SupportedCurrency = "USD"
+) {
   const rows = await listEntitlements(tenantId);
   const byKey = new Map(rows.map((r) => [r.module_key, r]));
   const now = Date.now();
@@ -221,6 +269,7 @@ export async function catalogWithStatus(tenantId: string) {
       entitlementId: row?.id || null,
       activatedAt: row?.activated_at || null,
       expiresAt: row?.expires_at || null,
+      displayCurrency: currency,
     };
   });
 }

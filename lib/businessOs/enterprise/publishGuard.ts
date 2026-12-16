@@ -1,8 +1,6 @@
 /**
  * Hard rule: generated / published / downloadable site payloads
  * must never include enterprise platform source.
- *
- * Call before writing to storage, GitHub, or ZIP responses.
  */
 
 const BLOCKED_PATH_FRAGMENTS = [
@@ -43,10 +41,6 @@ function extOf(name: string): string {
   return i === -1 ? "" : name.slice(i).toLowerCase();
 }
 
-/**
- * Strip any path that looks like platform/enterprise code from a files map.
- * Safe to run on generateSite output before save/publish/download.
- */
 export function filterPublicSiteFiles(
   files: Record<string, string>
 ): Record<string, string> {
@@ -56,7 +50,6 @@ export function filterPublicSiteFiles(
     if (BLOCKED_PATH_FRAGMENTS.some((f) => lower.includes(f.toLowerCase()))) {
       continue;
     }
-    // Disallow nested app/ routes that are not static site assets
     if (
       lower.startsWith("app/") ||
       lower.startsWith("lib/") ||
@@ -84,4 +77,24 @@ export function assertNoEnterpriseLeak(files: Record<string, string>): void {
       );
     }
   }
+}
+
+/** Filter publish list paths (GitHub / Cloudflare bundle). */
+export function filterPublishPaths<T extends { path: string }>(
+  items: T[]
+): T[] {
+  return items.filter((item) => {
+    const lower = item.path.replace(/\\/g, "/").toLowerCase();
+    if (BLOCKED_PATH_FRAGMENTS.some((f) => lower.includes(f.toLowerCase()))) {
+      return false;
+    }
+    if (
+      lower.startsWith("app/") ||
+      lower.startsWith("lib/") ||
+      lower.includes("package.json")
+    ) {
+      return false;
+    }
+    return true;
+  });
 }
