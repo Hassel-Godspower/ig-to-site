@@ -1,10 +1,15 @@
 /**
  * Paystack checkout helpers for enterprise module activation.
+ * Catalog prices are canonical USD cents; Paystack charged in NGN (kobo).
  */
 
 import { initializeTransaction, verifyTransaction } from "@/lib/paystack";
 import { activateEntitlement, requestActivation } from "./entitlements";
-import { getEnterpriseModule, type EnterpriseModuleKey } from "./catalog";
+import {
+  getEnterpriseModule,
+  priceInCurrency,
+  type EnterpriseModuleKey,
+} from "./catalog";
 
 export async function startEnterpriseCheckout(opts: {
   tenantId: string;
@@ -17,6 +22,7 @@ export async function startEnterpriseCheckout(opts: {
   reference: string;
   amountNgn: number;
   amountKobo: number;
+  priceUsdCents: number;
 }> {
   const mod = getEnterpriseModule(opts.moduleKey);
   if (!mod) throw new Error("Unknown enterprise module");
@@ -26,7 +32,11 @@ export async function startEnterpriseCheckout(opts: {
     moduleKey: mod.key as EnterpriseModuleKey,
   });
 
-  const amountKobo = Math.round(mod.priceNgn * 100);
+  // Paystack NGN: amount in kobo
+  const ngn = priceInCurrency(mod.priceUsdCents, "NGN");
+  const amountNgn = ngn.amountMajor;
+  const amountKobo = ngn.amountMinor;
+
   const init = await initializeTransaction({
     email: opts.email,
     amount: amountKobo,
@@ -37,6 +47,7 @@ export async function startEnterpriseCheckout(opts: {
       moduleKey: mod.key,
       tenantId: opts.tenantId,
       jobId: opts.jobId || "",
+      priceUsdCents: String(mod.priceUsdCents),
     },
   });
 
@@ -49,8 +60,9 @@ export async function startEnterpriseCheckout(opts: {
   return {
     authorizationUrl: init.authorizationUrl,
     reference: init.reference,
-    amountNgn: mod.priceNgn,
+    amountNgn,
     amountKobo,
+    priceUsdCents: mod.priceUsdCents,
   };
 }
 
@@ -83,15 +95,14 @@ export async function completeEnterprisePayment(reference: string): Promise<{
   const mod = getEnterpriseModule(moduleKey);
   if (!mod) return { activated: false, status: "unknown_module" };
 
-  if (
-    tx.amount != null &&
-    Math.abs(Number(tx.amount) - Math.round(mod.priceNgn * 100)) > 1
-  ) {
+  const expectedKobo = priceInCurrency(mod.priceUsdCents, "NGN").amountMinor;
+  if (tx.amount != null && Math.abs(Number(tx.amount) - expectedKobo) > 100) {
+    // allow small FX rounding slack (100 kobo = ₦1)
     console.warn(
       "[enterprise] amount mismatch",
       reference,
       tx.amount,
-      mod.priceNgn * 100
+      expectedKobo
     );
   }
 
@@ -100,7 +111,7 @@ export async function completeEnterprisePayment(reference: string): Promise<{
     moduleKey,
     paymentRef: reference,
     expiresAt:
-      mod.monthlyNgn > 0
+      mod.monthlyUsdCents > 0
         ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
         : null,
   });
