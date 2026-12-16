@@ -15,7 +15,6 @@ export {
   getEnterpriseModule,
   priceInCurrency,
   detectCurrency,
-  // formatMoney intentionally omitted — use @/lib/businessOs/currency
   formatMoney as formatEnterprisePrice,
 } from "./catalog";
 
@@ -24,3 +23,4 @@ export * from "./publishGuard";
 export * from "./checkout";
 export * from "./finance";
 export * from "./crmPro";
+export * from "./support";
