@@ -6,6 +6,7 @@ import {
 } from "@/lib/businessOs";
 import {
   createInvoice,
+  getInvoice,
   listInvoices,
   markInvoicePaid,
 } from "@/lib/businessOs/enterprise/finance";
@@ -18,12 +19,20 @@ export async function GET(req: NextRequest) {
       extractAccessToken(req) ||
       String(req.nextUrl.searchParams.get("access") || "");
     const jobId = String(req.nextUrl.searchParams.get("jobId") || "").trim();
+    const invoiceId = String(
+      req.nextUrl.searchParams.get("invoiceId") || ""
+    ).trim();
 
     const ctx = await requireBosContext({
       accessToken: access,
       jobId: jobId || null,
       capability: "workspace.read",
     });
+
+    if (invoiceId) {
+      const detail = await getInvoice(ctx.tenantId, invoiceId);
+      return NextResponse.json({ ...detail, currency: ctx.currency });
+    }
 
     const invoices = await listInvoices(ctx.tenantId, 100);
     return NextResponse.json({
@@ -32,14 +41,7 @@ export async function GET(req: NextRequest) {
       currency: ctx.currency,
     });
   } catch (err: unknown) {
-    const status =
-      err instanceof BosAuthError
-        ? err.status
-        : err && typeof err === "object" && "status" in err
-          ? Number((err as { status: number }).status)
-          : 500;
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status });
+    return jsonErr(err);
   }
 }
 
@@ -76,15 +78,24 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    const lines = Array.isArray(body.lines)
+      ? body.lines.map((l: { description?: string; quantity?: number; unitPrice?: number; unit_price?: number }) => ({
+          description: String(l.description || ""),
+          quantity: Number(l.quantity ?? 1),
+          unitPrice: Number(l.unitPrice ?? l.unit_price ?? 0),
+        }))
+      : undefined;
+
     const subtotal = Number(body.subtotal ?? body.amount ?? 0);
-    if (!(subtotal > 0)) {
+    if ((!lines || !lines.length) && !(subtotal > 0)) {
       return NextResponse.json(
-        { error: "subtotal must be > 0" },
+        { error: "subtotal or lines required" },
         { status: 400 }
       );
     }
 
-    const inv = await createInvoice({
+    const result = await createInvoice({
       tenantId: ctx.tenantId,
       customerName,
       customerEmail: body.customerEmail
@@ -96,17 +107,22 @@ export async function POST(req: NextRequest) {
       notes: body.notes ? String(body.notes) : null,
       dueAt: body.dueAt ? String(body.dueAt) : null,
       status: body.status === "sent" ? "sent" : "draft",
+      lines,
     });
 
-    return NextResponse.json({ ok: true, invoice: inv });
+    return NextResponse.json({ ok: true, ...result });
   } catch (err: unknown) {
-    const status =
-      err instanceof BosAuthError
-        ? err.status
-        : err && typeof err === "object" && "status" in err
-          ? Number((err as { status: number }).status)
-          : 500;
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status });
+    return jsonErr(err);
   }
+}
+
+function jsonErr(err: unknown) {
+  const status =
+    err instanceof BosAuthError
+      ? err.status
+      : err && typeof err === "object" && "status" in err
+        ? Number((err as { status: number }).status)
+        : 500;
+  const message = err instanceof Error ? err.message : String(err);
+  return NextResponse.json({ error: message }, { status });
 }
