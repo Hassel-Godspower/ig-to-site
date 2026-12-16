@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Enterprise feature store + hub
- * Activate UNIFY-style modules at a price. Platform-only — never in site ZIP.
- * Auth: /business/[jobId]/enterprise?access=TOKEN
+ * Enterprise feature store — available worldwide.
+ * Multi-currency display; Stripe / Paystack ready.
+ * Never included in site ZIP.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -14,12 +14,13 @@ type Mod = {
   name: string;
   group: string;
   description: string;
-  priceNgn: number;
-  monthlyNgn: number;
+  priceLabel?: string;
+  monthlyLabel?: string | null;
   status: string;
-  activatedAt?: string | null;
-  expiresAt?: string | null;
+  priceUsdCents?: number;
 };
+
+const CURRENCIES = ["USD", "EUR", "GBP", "NGN", "GHS", "KES", "ZAR"] as const;
 
 const C = {
   bg: "#f4f6f1",
@@ -32,16 +33,13 @@ const C = {
   warn: "#b45309",
 };
 
-function formatNgn(n: number) {
-  return `₦${Math.round(n).toLocaleString("en-NG")}`;
-}
-
 export default function EnterpriseHubPage() {
   const params = useParams();
   const search = useSearchParams();
   const jobId = String(params?.jobId || "");
   const access = String(search.get("access") || "");
 
+  const [currency, setCurrency] = useState<string>("USD");
   const [modules, setModules] = useState<Mod[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,8 +50,9 @@ export default function EnterpriseHubPage() {
     const p = new URLSearchParams();
     if (access) p.set("access", access);
     if (jobId) p.set("jobId", jobId);
+    p.set("currency", currency);
     return p.toString();
-  }, [access, jobId]);
+  }, [access, jobId, currency]);
 
   const load = useCallback(async () => {
     if (!access || !jobId) {
@@ -69,6 +68,7 @@ export default function EnterpriseHubPage() {
       if (!res.ok) throw new Error(j.error || "Failed to load modules");
       setModules(Array.isArray(j.modules) ? j.modules : []);
       if (j.note) setNote(j.note);
+      if (j.currency) setCurrency(j.currency);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -84,14 +84,23 @@ export default function EnterpriseHubPage() {
     setBusyKey(moduleKey);
     setError(null);
     try {
-      const res = await fetch(`/api/business/enterprise/activate?${qs}`, {
+      const res = await fetch(`/api/business/enterprise/activate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ access, jobId, moduleKey, mode }),
+        body: JSON.stringify({
+          access,
+          jobId,
+          moduleKey,
+          mode,
+          currency,
+        }),
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || "Activation failed");
-      setNote(j.message || null);
+      setNote(
+        j.message ||
+          (j.amountLabel ? `Pay ${j.amountLabel} to activate.` : null)
+      );
       await load();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -140,12 +149,26 @@ export default function EnterpriseHubPage() {
             ← Business OS
           </a>
           <span style={{ flex: 1 }} />
-          <a
-            href={`/dashboard?access=${encodeURIComponent(access)}`}
-            style={{ color: C.muted, textDecoration: "none", fontSize: 14 }}
-          >
-            All sites
-          </a>
+          <label style={{ fontSize: 13, color: C.muted }}>
+            Currency{" "}
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              style={{
+                marginLeft: 6,
+                padding: "6px 10px",
+                borderRadius: 8,
+                border: `1px solid ${C.line}`,
+                background: C.card,
+              }}
+            >
+              {CURRENCIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
         <div
@@ -166,7 +189,7 @@ export default function EnterpriseHubPage() {
               textTransform: "uppercase",
             }}
           >
-            gòke · Enterprise
+            gòke · Enterprise · Worldwide
           </p>
           <h1
             style={{
@@ -187,13 +210,13 @@ export default function EnterpriseHubPage() {
               opacity: 0.9,
             }}
           >
-            Your website stays simple. These tools live in your private Business
-            OS workspace — Finance, HR, Inventory, Approvals, and more. They are{" "}
-            <strong>not</strong> included when you download or publish the site
-            code.
+            Available to businesses everywhere. Your public website stays
+            downloadable as simple pages; Finance, HR, Inventory and the rest
+            stay private on the gòke platform after you activate them.
           </p>
           <p style={{ margin: "12px 0 0", fontSize: 13, fontWeight: 600 }}>
-            {activeCount} active · {modules.length} available
+            {activeCount} active · {modules.length} available · prices in{" "}
+            {currency}
           </p>
         </div>
 
@@ -274,7 +297,6 @@ export default function EnterpriseHubPage() {
                           display: "flex",
                           justifyContent: "space-between",
                           gap: 8,
-                          alignItems: "flex-start",
                         }}
                       >
                         <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
@@ -313,8 +335,8 @@ export default function EnterpriseHubPage() {
                         {m.description}
                       </p>
                       <p style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>
-                        {formatNgn(m.priceNgn)}
-                        {m.monthlyNgn > 0 && (
+                        {m.priceLabel || "—"}
+                        {m.monthlyLabel && (
                           <span
                             style={{
                               fontWeight: 500,
@@ -323,7 +345,7 @@ export default function EnterpriseHubPage() {
                             }}
                           >
                             {" "}
-                            · then {formatNgn(m.monthlyNgn)}/mo
+                            · then {m.monthlyLabel}/mo
                           </span>
                         )}
                       </p>
@@ -351,7 +373,6 @@ export default function EnterpriseHubPage() {
                             type="button"
                             disabled={busyKey === m.key}
                             onClick={() => void activate(m.key, "confirm")}
-                            title="Staging: requires GOKE_ENTERPRISE_ALLOW_DIRECT_ACTIVATE or paymentRef"
                             style={{
                               background: C.card,
                               border: `1px solid ${C.line}`,
@@ -401,12 +422,11 @@ export default function EnterpriseHubPage() {
             lineHeight: 1.5,
           }}
         >
-          <strong style={{ color: C.ink }}>Download policy</strong>
+          <strong style={{ color: C.ink }}>Worldwide · download policy</strong>
           <br />
-          Site ZIP / GitHub publish only includes your public pages (HTML, CSS,
-          JS, assets). Enterprise source, finance engines, HR payroll, and
-          inventory ledgers stay on the gòke platform and are never shipped in
-          that package.
+          Site ZIP / GitHub publish only includes public pages. Enterprise
+          modules (any country) stay on the platform. Payments: Stripe
+          (global) and Paystack (supported African currencies).
         </div>
       </div>
     </div>
