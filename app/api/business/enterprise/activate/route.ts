@@ -6,16 +6,19 @@ import {
 } from "@/lib/businessOs";
 import {
   activateEntitlement,
+  detectCurrency,
+  formatMoney,
   getEnterpriseModule,
+  priceInCurrency,
   requestActivation,
+  type SupportedCurrency,
 } from "@/lib/businessOs/enterprise";
-import { formatMoney, fromNgn, getCurrency } from "@/lib/businessOs/currency";
 
 export const runtime = "nodejs";
 
 /**
- * POST { access, jobId, moduleKey, mode?: "request" | "confirm", paymentRef? }
- * Amounts returned in workspace currency; price_ngn stored for ledger consistency.
+ * POST { access, jobId, moduleKey, mode?, currency?, paymentRef?, provider? }
+ * Worldwide: currency defaults USD; NGN/GBP/EUR/GHS/KES/ZAR supported for display + charge amount.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -29,14 +32,19 @@ export async function POST(req: NextRequest) {
     ).trim();
     const moduleKey = String(body.moduleKey || "").trim();
     const mode = String(body.mode || "request").trim();
+    const currency = detectCurrency(body.currency) as SupportedCurrency;
     const paymentRef = body.paymentRef
       ? String(body.paymentRef).trim()
       : null;
+    const provider = body.provider
+      ? String(body.provider).trim()
+      : currency === "NGN"
+        ? "paystack"
+        : "stripe";
 
     if (!moduleKey) {
       return NextResponse.json({ error: "moduleKey required" }, { status: 400 });
     }
-
     const mod = getEnterpriseModule(moduleKey);
     if (!mod) {
       return NextResponse.json({ error: "Unknown module" }, { status: 404 });
@@ -48,9 +56,6 @@ export async function POST(req: NextRequest) {
       capability: "workspace.admin",
     });
 
-    const currency = (ctx.currency || "NGN").toUpperCase();
-    const meta = getCurrency(currency);
-
     if (mode === "confirm") {
       const allowDirect =
         process.env.GOKE_ENTERPRISE_ALLOW_DIRECT_ACTIVATE === "true";
@@ -58,68 +63,72 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           {
             error:
-              "Payment confirmation requires a verified paymentRef or staging flag GOKE_ENTERPRISE_ALLOW_DIRECT_ACTIVATE",
+              "Payment confirmation requires verified paymentRef (webhook) or GOKE_ENTERPRISE_ALLOW_DIRECT_ACTIVATE for staging",
           },
           { status: 403 }
         );
       }
-
       const row = await activateEntitlement({
         tenantId: ctx.tenantId,
         moduleKey: mod.key,
         paymentRef,
-        expiresAt:
-          mod.monthlyNgn > 0
-            ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
-            : null,
+        paymentProvider: provider,
       });
-
       return NextResponse.json({
         ok: true,
         entitlement: row,
         module: mod,
-        currency,
-        message: `${mod.name} is active on this Business OS workspace.`,
+        message: `${mod.name} is active worldwide on this workspace.`,
       });
     }
 
+    const priced = priceInCurrency(mod.priceUsdCents, currency);
     const row = await requestActivation({
       tenantId: ctx.tenantId,
       moduleKey: mod.key,
+      currency,
+      amountMinor: priced.amountMinor,
       paymentRef,
+      paymentProvider: provider,
     });
-
-    const displayAmount = fromNgn(mod.priceNgn, currency);
 
     return NextResponse.json({
       ok: true,
       entitlement: row,
       module: mod,
       currency,
-      amountNgn: mod.priceNgn,
-      amount: displayAmount,
-      amountLabel: formatMoney(mod.priceNgn, currency),
-      monthlyNgn: mod.monthlyNgn,
-      monthly: mod.monthlyNgn ? fromNgn(mod.monthlyNgn, currency) : 0,
-      monthlyLabel: mod.monthlyNgn
-        ? formatMoney(mod.monthlyNgn, currency)
+      amountMinor: priced.amountMinor,
+      amountLabel: formatMoney(mod.priceUsdCents, currency),
+      monthlyLabel: mod.monthlyUsdCents
+        ? formatMoney(mod.monthlyUsdCents, currency)
         : null,
-      paystack: {
-        // Prefer NGN/GHS/ZAR/USD when Paystack supports them; else amountNgn
-        email: ctx.email,
-        amountKobo: Math.round(mod.priceNgn * 100),
-        currency: "NGN",
-        displayCurrency: currency,
-        displayAmount,
+      availableWorldwide: true,
+      paystack:
+        provider === "paystack"
+          ? {
+              email: ctx.email,
+              amount: priced.amountMinor,
+              currency: currency === "NGN" ? "NGN" : "GHS",
+              metadata: {
+                type: "goke_enterprise_module",
+                moduleKey: mod.key,
+                tenantId: ctx.tenantId,
+                jobId: ctx.jobId,
+              },
+            }
+          : null,
+      stripe: {
+        // amount in smallest currency unit
+        amount: priced.amountMinor,
+        currency: currency.toLowerCase(),
         metadata: {
           type: "goke_enterprise_module",
           moduleKey: mod.key,
           tenantId: ctx.tenantId,
-          jobId: ctx.jobId,
-          workspaceCurrency: currency,
+          jobId: String(ctx.jobId || ""),
         },
+        customer_email: ctx.email,
       },
-      currencyMeta: { code: meta.code, symbol: meta.symbol, name: meta.name },
       message: `Activation pending payment for ${mod.name}.`,
     });
   } catch (err: unknown) {
