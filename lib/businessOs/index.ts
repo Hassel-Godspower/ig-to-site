@@ -8,3 +8,4 @@ export * from "./outbox";
 export * from "./automationWorker";
 export * from "./siteEnquiryRuntime";
 export * from "./leadScore";
+export * from "./crmPro";
