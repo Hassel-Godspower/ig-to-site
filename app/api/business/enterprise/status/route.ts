@@ -11,7 +11,6 @@ import {
 
 export const runtime = "nodejs";
 
-/** GET ?moduleKey=finance — check one module; omit for all active keys */
 export async function GET(req: NextRequest) {
   try {
     const access =
@@ -30,18 +29,11 @@ export async function GET(req: NextRequest) {
 
     if (moduleKey) {
       const active = await hasActiveEntitlement(ctx.tenantId, moduleKey);
-      return NextResponse.json({
-        moduleKey,
-        active,
-        tenantId: ctx.tenantId,
-      });
+      return NextResponse.json({ moduleKey, active, tenantId: ctx.tenantId });
     }
 
     const activeKeys = await listActiveModuleKeys(ctx.tenantId);
-    return NextResponse.json({
-      activeKeys,
-      tenantId: ctx.tenantId,
-    });
+    return NextResponse.json({ activeKeys, tenantId: ctx.tenantId });
   } catch (err: unknown) {
     const status = err instanceof BosAuthError ? err.status : 500;
     const message = err instanceof Error ? err.message : String(err);
