@@ -7,7 +7,7 @@ import {
 import {
   activateEntitlement,
   detectCurrency,
-  formatMoney,
+  formatEnterprisePrice,
   getEnterpriseModule,
   priceInCurrency,
   requestActivation,
@@ -98,9 +98,9 @@ export async function POST(req: NextRequest) {
       module: mod,
       currency,
       amountMinor: priced.amountMinor,
-      amountLabel: formatMoney(mod.priceUsdCents, currency),
+      amountLabel: formatEnterprisePrice(mod.priceUsdCents, currency),
       monthlyLabel: mod.monthlyUsdCents
-        ? formatMoney(mod.monthlyUsdCents, currency)
+        ? formatEnterprisePrice(mod.monthlyUsdCents, currency)
         : null,
       availableWorldwide: true,
       paystack:
