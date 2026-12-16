@@ -7,7 +7,7 @@ import {
 import {
   catalogWithStatus,
   detectCurrency,
-  formatMoney,
+  formatEnterprisePrice,
   priceInCurrency,
   type SupportedCurrency,
 } from "@/lib/businessOs/enterprise";
@@ -40,9 +40,9 @@ export async function GET(req: NextRequest) {
       );
       return {
         ...m,
-        priceLabel: formatMoney(m.priceUsdCents, currency),
+        priceLabel: formatEnterprisePrice(m.priceUsdCents, currency),
         monthlyLabel: m.monthlyUsdCents
-          ? formatMoney(m.monthlyUsdCents, currency)
+          ? formatEnterprisePrice(m.monthlyUsdCents, currency)
           : null,
         priceUsdCents: m.priceUsdCents,
         amountMinor: one.amountMinor,
