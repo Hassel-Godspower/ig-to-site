@@ -1,0 +1,1390 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+new file mode 100644
+index 0000000..f45c493
+--- /dev/null
++++ b/.github/workflows/ci.yml
+@@ -0,0 +1,24 @@
++name: CI
++
++on:
++  pull_request:
++  push:
++    branches: [main]
++
++jobs:
++  verify:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with:
++          node-version: 22
++          cache: npm
++      # TODO: run `npm install` locally once and commit the updated package-lock.json
++      # (vitest was added), then switch this line to `npm ci`.
++      - run: npm install --no-audit --no-fund
++      - run: npm run typecheck
++      - run: npm test
++      - run: npm run build
++        env:
++          NEXT_TELEMETRY_DISABLED: "1"
+diff --git a/app/api/admin/jobs/route.ts b/app/api/admin/jobs/route.ts
+index 93adebd..78c5868 100644
+--- a/app/api/admin/jobs/route.ts
++++ b/app/api/admin/jobs/route.ts
+@@ -1,13 +1,11 @@
+ import { NextRequest, NextResponse } from "next/server";
+ import { listJobs } from "@/lib/jobStore";
++import { isAdminRequest } from "@/lib/adminSession";
+ 
+ export const runtime = "nodejs";
+ 
+-function isAdmin(req: NextRequest): boolean {
+-  const cookie = req.cookies.get("admin_session")?.value;
+-  const expected = process.env.ADMIN_PASSWORD?.trim();
+-  if (!expected || !cookie) return false;
+-  return cookie === expected;
++function isAdmin(req: NextRequest): Promise<boolean> {
++  return isAdminRequest(req);
+ }
+ 
+ /**
+@@ -15,7 +13,7 @@ function isAdmin(req: NextRequest): boolean {
+  * Source of truth: Supabase `jobs` table (site_url from Cloudflare deploy is stored here).
+  */
+ export async function GET(req: NextRequest) {
+-  if (!isAdmin(req)) {
++  if (!(await isAdmin(req))) {
+     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+   }
+ 
+diff --git a/app/api/admin/login/route.ts b/app/api/admin/login/route.ts
+index 6d28a81..ca82436 100644
+--- a/app/api/admin/login/route.ts
++++ b/app/api/admin/login/route.ts
+@@ -1,26 +1,64 @@
+ import { NextRequest, NextResponse } from "next/server";
++import {
++  ADMIN_COOKIE,
++  ADMIN_SESSION_TTL_SEC,
++  createAdminSession,
++} from "@/lib/adminSession";
++import { safeEqual } from "@/lib/safeEqual";
++import { clientIp, rateLimit } from "@/lib/rateLimit";
++
++export const runtime = "nodejs";
++
++// 8 attempts per 15 minutes per IP (best effort on serverless, see lib/rateLimit.ts).
++const LIMIT = 8;
++const WINDOW_MS = 15 * 60 * 1000;
+ 
+ export async function POST(req: NextRequest) {
+-  const { password } = await req.json();
++  const limited = rateLimit(
++    "admin-login:" + clientIp(req.headers),
++    LIMIT,
++    WINDOW_MS
++  );
++  if (!limited.ok) {
++    return NextResponse.json(
++      { error: "Too many attempts. Try again later." },
++      { status: 429, headers: { "Retry-After": String(limited.retryAfterSec) } }
++    );
++  }
++
++  const body = await req.json().catch(() => ({}));
++  const password = typeof body?.password === "string" ? body.password : "";
++  const expected = process.env.ADMIN_PASSWORD?.trim();
+ 
+-  if (!process.env.ADMIN_PASSWORD) {
++  if (!expected) {
+     return NextResponse.json(
+-      { error: "ADMIN_PASSWORD is not set on the server -- add it to your environment variables." },
++      {
++        error:
++          "ADMIN_PASSWORD is not set on the server -- add it to your environment variables.",
++      },
+       { status: 500 }
+     );
+   }
+ 
+-  if (password !== process.env.ADMIN_PASSWORD) {
++  if (!password || !safeEqual(password, expected)) {
+     return NextResponse.json({ error: "Incorrect password." }, { status: 401 });
+   }
+ 
++  const token = await createAdminSession();
++  if (!token) {
++    return NextResponse.json(
++      { error: "Could not create an admin session." },
++      { status: 500 }
++    );
++  }
++
+   const res = NextResponse.json({ ok: true });
+-  res.cookies.set("admin_session", process.env.ADMIN_PASSWORD, {
++  res.cookies.set(ADMIN_COOKIE, token, {
+     httpOnly: true,
+     secure: true,
+     sameSite: "lax",
+     path: "/",
+-    maxAge: 60 * 60 * 24 * 7, // 1 week
++    maxAge: ADMIN_SESSION_TTL_SEC,
+   });
+   return res;
+ }
+diff --git a/app/api/admin/visitors/route.ts b/app/api/admin/visitors/route.ts
+index ab97c80..af5fc77 100644
+--- a/app/api/admin/visitors/route.ts
++++ b/app/api/admin/visitors/route.ts
+@@ -1,15 +1,13 @@
+ import { NextRequest, NextResponse } from "next/server";
+ import { listLiveVisitors, listRecentSessions } from "@/lib/visitorTrack";
++import { isAdminRequest } from "@/lib/adminSession";
+ 
+ export const runtime = "nodejs";
+ 
+ const PLATFORM_SITE_ID = "platform";
+ 
+-function isAdmin(req: NextRequest): boolean {
+-  const cookie = req.cookies.get("admin_session")?.value;
+-  const expected = process.env.ADMIN_PASSWORD?.trim();
+-  if (!expected || !cookie) return false;
+-  return cookie === expected;
++function isAdmin(req: NextRequest): Promise<boolean> {
++  return isAdminRequest(req);
+ }
+ 
+ /**
+@@ -17,7 +15,7 @@ function isAdmin(req: NextRequest): boolean {
+  * Platform owner: who is on highvaluesolutions.net right now.
+  */
+ export async function GET(req: NextRequest) {
+-  if (!isAdmin(req)) {
++  if (!(await isAdmin(req))) {
+     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+   }
+   try {
+diff --git a/app/api/business/automation/worker/route.ts b/app/api/business/automation/worker/route.ts
+index f8c8fb8..ca73c2e 100644
+--- a/app/api/business/automation/worker/route.ts
++++ b/app/api/business/automation/worker/route.ts
+@@ -9,32 +9,39 @@
+ 
+ import { NextRequest, NextResponse } from "next/server";
+ import { runAutomationWorker } from "@/lib/businessOs/automationWorker";
++import { safeEqual } from "@/lib/safeEqual";
+ 
+ export const runtime = "nodejs";
+ export const maxDuration = 60;
+ 
+ function extractSecret(req: NextRequest): string {
+-  const header =
+-    req.headers.get("x-goke-event-secret") ||
+-    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
+-    "";
+-  if (header) return header;
+-  return String(req.nextUrl.searchParams.get("secret") || "").trim();
++  // Header only. Secrets in query strings end up in logs and referrers.
++  return (
++    req.headers.get("x-goke-event-secret")?.trim() ||
++    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ||
++    ""
++  );
+ }
+ 
+ async function run(req: NextRequest) {
+-  const secret = extractSecret(req);
+-  const expected =
+-    process.env.GOKE_INTERNAL_EVENT_SECRET || process.env.CRON_SECRET || "";
++  const provided = extractSecret(req);
++  const accepted = [
++    process.env.GOKE_INTERNAL_EVENT_SECRET,
++    process.env.CRON_SECRET,
++  ]
++    .map((s) => s?.trim())
++    .filter((s): s is string => Boolean(s));
+ 
+-  // If a secret is configured, require a match (Vercel Cron can use CRON_SECRET)
+-  if (expected && secret !== expected) {
+-    // Vercel Cron sends Authorization: Bearer <CRON_SECRET>
+-    const cron = process.env.CRON_SECRET || "";
+-    const auth = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
+-    if (!cron || auth !== cron) {
+-      return NextResponse.json({ error: "Unauthorized worker" }, { status: 401 });
++  if (accepted.length === 0) {
++    // Fail closed in production: never run an unauthenticated worker.
++    if (process.env.NODE_ENV === "production") {
++      return NextResponse.json(
++        { error: "Worker secret is not configured" },
++        { status: 503 }
++      );
+     }
++  } else if (!provided || !accepted.some((s) => safeEqual(provided, s))) {
++    return NextResponse.json({ error: "Unauthorized worker" }, { status: 401 });
+   }
+ 
+   const limit = Math.min(
+@@ -44,7 +51,7 @@ async function run(req: NextRequest) {
+   const result = await runAutomationWorker({
+     limit,
+     // Pass expected secret so internal check passes when env is set
+-    secret: expected || secret || undefined,
++    secret: accepted[0] || provided || undefined,
+   });
+ 
+   return NextResponse.json({
+diff --git a/app/api/business/enterprise/activate/route.ts b/app/api/business/enterprise/activate/route.ts
+index 34e1fa8..3d1cff8 100644
+--- a/app/api/business/enterprise/activate/route.ts
++++ b/app/api/business/enterprise/activate/route.ts
+@@ -13,6 +13,7 @@ import {
+   requestActivation,
+   type SupportedCurrency,
+ } from "@/lib/businessOs/enterprise";
++import { completeEnterprisePayment } from "@/lib/businessOs/enterprise/checkout";
+ 
+ export const runtime = "nodejs";
+ 
+@@ -57,28 +58,62 @@ export async function POST(req: NextRequest) {
+     });
+ 
+     if (mode === "confirm") {
++      // Staging escape hatch only. It can never be enabled in production.
+       const allowDirect =
+-        process.env.GOKE_ENTERPRISE_ALLOW_DIRECT_ACTIVATE === "true";
+-      if (!allowDirect && !paymentRef) {
++        process.env.GOKE_ENTERPRISE_ALLOW_DIRECT_ACTIVATE === "true" &&
++        process.env.NODE_ENV !== "production";
++      if (allowDirect) {
++        const row = await activateEntitlement({
++          tenantId: ctx.tenantId,
++          moduleKey: mod.key,
++          paymentRef,
++          paymentProvider: provider,
++        });
++        return NextResponse.json({
++          ok: true,
++          entitlement: row,
++          module: mod,
++          message: `${mod.name} is active (staging direct activation).`,
++        });
++      }
++
++      if (!paymentRef) {
++        return NextResponse.json(
++          { error: "A payment reference is required to confirm activation." },
++          { status: 403 }
++        );
++      }
++      if (provider !== "paystack") {
+         return NextResponse.json(
+           {
+             error:
+-              "Payment confirmation requires verified paymentRef (webhook) or GOKE_ENTERPRISE_ALLOW_DIRECT_ACTIVATE for staging",
++              "Only Paystack references can be confirmed here. Other providers activate through their verified webhook.",
+           },
+-          { status: 403 }
++          { status: 400 }
++        );
++      }
++
++      // A client-supplied reference proves nothing by itself: verify it with Paystack,
++      // and make sure it was paid for THIS module on THIS workspace.
++      const result = await completeEnterprisePayment(paymentRef);
++      if (
++        !result.activated ||
++        result.tenantId !== ctx.tenantId ||
++        result.moduleKey !== mod.key
++      ) {
++        return NextResponse.json(
++          {
++            error: "Payment could not be verified for this module and workspace.",
++            status: result.status,
++          },
++          { status: 402 }
+         );
+       }
+-      const row = await activateEntitlement({
+-        tenantId: ctx.tenantId,
+-        moduleKey: mod.key,
+-        paymentRef,
+-        paymentProvider: provider,
+-      });
+       return NextResponse.json({
+         ok: true,
+-        entitlement: row,
+         module: mod,
+-        message: `${mod.name} is active worldwide on this workspace.`,
++        status: result.status,
++        message: `${mod.name} is active on this workspace.`,
+       });
+     }
+ 
+diff --git a/app/api/business/enterprise/webhooks/paystack/route.ts b/app/api/business/enterprise/webhooks/paystack/route.ts
+index 2e6b957..8649e44 100644
+--- a/app/api/business/enterprise/webhooks/paystack/route.ts
++++ b/app/api/business/enterprise/webhooks/paystack/route.ts
+@@ -1,41 +1,36 @@
+ import { NextRequest, NextResponse } from "next/server";
+ import { createHmac } from "crypto";
+-import { activateByPaymentRef, activateEntitlement } from "@/lib/businessOs/enterprise";
++import { safeEqual } from "@/lib/safeEqual";
++import { completeEnterprisePayment } from "@/lib/businessOs/enterprise/checkout";
+ 
+ export const runtime = "nodejs";
+ 
+ /**
+  * Paystack webhook — charge.success for enterprise modules.
+- * Set PAYSTACK_SECRET_KEY in env. Metadata must include moduleKey + tenantId.
++ *
++ * Security model:
++ *  - The signature is mandatory in every environment (no unsigned webhooks).
++ *  - We do not trust metadata or amounts inside the webhook body. We only take the
++ *    payment reference and re-verify it with Paystack, which also checks the module,
++ *    workspace, currency and amount before activating anything.
+  */
+ export async function POST(req: NextRequest) {
+-  const secret = process.env.PAYSTACK_SECRET_KEY || "";
+-  const raw = await req.text();
+-  const signature = req.headers.get("x-paystack-signature") || "";
+-
+-  if (secret) {
+-    const hash = createHmac("sha512", secret).update(raw).digest("hex");
+-    if (hash !== signature) {
+-      return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+-    }
+-  } else if (process.env.NODE_ENV === "production") {
++  const secret = process.env.PAYSTACK_SECRET_KEY?.trim() || "";
++  if (!secret) {
+     return NextResponse.json(
+       { error: "PAYSTACK_SECRET_KEY not configured" },
+       { status: 503 }
+     );
+   }
+ 
+-  let body: {
+-    event?: string;
+-    data?: {
+-      reference?: string;
+-      metadata?: {
+-        type?: string;
+-        moduleKey?: string;
+-        tenantId?: string;
+-      };
+-    };
+-  };
++  const raw = await req.text();
++  const signature = req.headers.get("x-paystack-signature") || "";
++  const hash = createHmac("sha512", secret).update(raw).digest("hex");
++  if (!signature || !safeEqual(hash, signature)) {
++    return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
++  }
++
++  let body: { event?: string; data?: { reference?: string } };
+   try {
+     body = JSON.parse(raw);
+   } catch {
+@@ -47,24 +42,16 @@ export async function POST(req: NextRequest) {
+   }
+ 
+   const ref = body.data?.reference;
+-  const meta = body.data?.metadata;
+   if (!ref) {
+     return NextResponse.json({ error: "Missing reference" }, { status: 400 });
+   }
+ 
+-  if (meta?.type === "goke_enterprise_module" && meta.tenantId && meta.moduleKey) {
+-    await activateEntitlement({
+-      tenantId: meta.tenantId,
+-      moduleKey: meta.moduleKey,
+-      paymentRef: ref,
+-      paymentProvider: "paystack",
+-    });
+-  } else {
+-    await activateByPaymentRef({
+-      paymentRef: ref,
+-      paymentProvider: "paystack",
+-    });
++  try {
++    const result = await completeEnterprisePayment(String(ref));
++    return NextResponse.json({ ok: true, ...result });
++  } catch (err: unknown) {
++    console.error("[enterprise webhook] verification failed", err);
++    // 500 so Paystack retries transient failures.
++    return NextResponse.json({ error: "Verification failed" }, { status: 500 });
+   }
+-
+-  return NextResponse.json({ ok: true });
+ }
+diff --git a/app/api/checkout/route.ts b/app/api/checkout/route.ts
+index fd5ef5f..90aa883 100644
+--- a/app/api/checkout/route.ts
++++ b/app/api/checkout/route.ts
+@@ -44,6 +44,25 @@ export async function POST(req: NextRequest) {
+     return NextResponse.json({ error: "Job not found" }, { status: 404 });
+   }
+ 
++  // Only unpublished drafts can start checkout. A published, deploying or failed job
++  // must never have its owner email, username or status rewritten from this public
++  // route (that would let anyone holding a jobId take over the dashboard).
++  if (job.status !== "draft" && job.status !== "pending_payment") {
++    return NextResponse.json(
++      {
++        error:
++          "This site is already published or being published. Open your dashboard to manage it.",
++      },
++      { status: 409 }
++    );
++  }
++  if (job.repoUrl || job.siteUrl) {
++    return NextResponse.json(
++      { error: "This site has already been published." },
++      { status: 409 }
++    );
++  }
++
+   const cleanUsername = sanitizeUsername(username);
+   await updateJob(jobId, {
+     status: "pending_payment",
+diff --git a/app/api/commerce/public/[jobId]/orders/route.ts b/app/api/commerce/public/[jobId]/orders/route.ts
+index 5f02f49..79f2e87 100644
+--- a/app/api/commerce/public/[jobId]/orders/route.ts
++++ b/app/api/commerce/public/[jobId]/orders/route.ts
+@@ -1,5 +1,6 @@
+ import { NextRequest } from "next/server";
+-import { createOrder } from "@/lib/commerceStore";
++import { createOrder, listProducts } from "@/lib/commerceStore";
++import { priceOrderItems } from "@/lib/commerceOrderPricing";
+ import {
+   requireCommercePro,
+   json,
+@@ -25,20 +26,19 @@ export async function POST(
+     if (!items.length) return json({ error: "items required" }, 400, req);
+     if (items.length > 50) return json({ error: "Too many items" }, 400, req);
+ 
++    // The browser only says which products and how many. Names and prices are
++    // loaded from the merchant's catalogue so totals cannot be tampered with.
++    const catalogue = await listProducts(jobId, true);
++    const pricedItems = priceOrderItems(catalogue, items);
++    const str = (v: unknown) => (typeof v === "string" ? v : undefined);
++
+     const order = await createOrder({
+       jobId,
+-      customerName: body.customerName,
+-      customerPhone: body.customerPhone,
+-      customerEmail: body.customerEmail,
+-      items: items.map((i: any) => ({
+-        id: i.id,
+-        name: String(i.name || "Item"),
+-        priceKobo: Number(
+-          i.priceKobo ?? Math.round(Number(i.price || 0) * 100)
+-        ),
+-        qty: Math.max(1, Number(i.qty || 1)),
+-      })),
+-      notes: body.notes,
++      customerName: str(body.customerName),
++      customerPhone: str(body.customerPhone),
++      customerEmail: str(body.customerEmail),
++      items: pricedItems,
++      notes: str(body.notes),
+     });
+ 
+     const phone = job.phone || "";
+diff --git a/app/api/deploy/route.ts b/app/api/deploy/route.ts
+index c98a04e..89442cc 100644
+--- a/app/api/deploy/route.ts
++++ b/app/api/deploy/route.ts
+@@ -100,7 +100,9 @@ export async function POST(req: NextRequest) {
+     const username =
+       usernameOverride || job.username || job.parsedUsername || undefined;
+ 
+-    const updated = await completePaidJob(jobId, username, force);
++    const updated = await completePaidJob(jobId, username, force, {
++      reclaimDeploying: true,
++    });
+ 
+     if (updated.status === "failed") {
+       return NextResponse.json(
+diff --git a/app/api/site/[jobId]/[...path]/route.ts b/app/api/site/[jobId]/[...path]/route.ts
+index bb00eb0..4c51084 100644
+--- a/app/api/site/[jobId]/[...path]/route.ts
++++ b/app/api/site/[jobId]/[...path]/route.ts
+@@ -7,6 +7,7 @@ import {
+   contentTypeFor,
+ } from "@/lib/siteStore";
+ import { assertSiteWriteAccess } from "@/lib/editAuth";
++import { siteResponseHeaders } from "@/lib/siteHeaders";
+ 
+ const TEXT_TYPES: Record<string, string> = {
+   ".html": "text/html; charset=utf-8",
+@@ -23,7 +24,7 @@ function extOf(name: string): string {
+ // GET /api/site/[jobId]/index.html
+ // GET /api/site/[jobId]/media/xxx.jpg
+ export async function GET(
+-  _req: NextRequest,
++  req: NextRequest,
+   { params }: { params: Promise<{ jobId: string; path: string[] }> }
+ ) {
+   const { jobId, path: filePath } = await params;
+@@ -39,6 +40,10 @@ export async function GET(
+       headers: {
+         "Content-Type": contentTypeFor(fileName),
+         "Cache-Control": "public, max-age=31536000, immutable",
++        ...siteResponseHeaders({
++          ext: extOf(fileName),
++          secFetchDest: req.headers.get("sec-fetch-dest"),
++        }),
+       },
+     });
+   }
+@@ -52,6 +57,10 @@ export async function GET(
+     headers: {
+       "Content-Type":
+         TEXT_TYPES[extOf(fileName)] ?? "text/plain; charset=utf-8",
++      ...siteResponseHeaders({
++        ext: extOf(fileName),
++        secFetchDest: req.headers.get("sec-fetch-dest"),
++      }),
+     },
+   });
+ }
+diff --git a/app/api/site/[jobId]/edit-token/route.ts b/app/api/site/[jobId]/edit-token/route.ts
+index 1584553..4f04e9a 100644
+--- a/app/api/site/[jobId]/edit-token/route.ts
++++ b/app/api/site/[jobId]/edit-token/route.ts
+@@ -72,14 +72,15 @@ export async function POST(
+   // (security is "unlisted URL" + token after first claim in session).
+   // Tighten later with ownership email if you require login before edit.
+   const status = String(job.status || "");
++  // Free claims only while the site is an unpublished draft. Once a job is paid or
++  // published, the jobId alone is not proof of ownership (it is visible in published
++  // site code), so a dashboard access token matching job.email is required instead.
+   const allowPreviewClaim = [
++    "draft",
+     "pending_payment",
+     "generating",
+     "ready",
+     "preview",
+-    "deploying",
+-    "done",
+-    "failed",
+   ].includes(status);
+ 
+   if (allowPreviewClaim) {
+@@ -88,7 +89,10 @@ export async function POST(
+   }
+ 
+   return NextResponse.json(
+-    { error: "Cannot issue edit token for this job" },
++    {
++      error:
++        "This site is published. Open the editor from your dashboard access link.",
++    },
+     { status: 403 }
+   );
+ }
+diff --git a/lib/adminSession.ts b/lib/adminSession.ts
+new file mode 100644
+index 0000000..9033cc5
+--- /dev/null
++++ b/lib/adminSession.ts
+@@ -0,0 +1,84 @@
++/**
++ * Signed, expiring admin session (replaces storing ADMIN_PASSWORD in the cookie).
++ *
++ * Uses Web Crypto only, so it works in Edge middleware and in Node route handlers.
++ * Cookie value: "v1.<expUnixSeconds>.<hmacSha256Hex>".
++ *
++ * Set ADMIN_SESSION_SECRET to a long random value. If it is unset we fall back to
++ * ADMIN_PASSWORD as the HMAC key (the cookie never contains the password itself,
++ * but a weak password could be guessed offline from a stolen cookie).
++ */
++
++export const ADMIN_COOKIE = "admin_session";
++export const ADMIN_SESSION_TTL_SEC = 60 * 60 * 24 * 7;
++
++const enc = new TextEncoder();
++
++function secretMaterial(): string {
++  return (
++    process.env.ADMIN_SESSION_SECRET?.trim() ||
++    process.env.ADMIN_PASSWORD?.trim() ||
++    ""
++  );
++}
++
++function hmacKey(secret: string, usage: KeyUsage[]): Promise<CryptoKey> {
++  return crypto.subtle.importKey(
++    "raw",
++    enc.encode(secret),
++    { name: "HMAC", hash: "SHA-256" },
++    false,
++    usage
++  );
++}
++
++function toHex(buf: ArrayBuffer): string {
++  return Array.from(new Uint8Array(buf))
++    .map((b) => b.toString(16).padStart(2, "0"))
++    .join("");
++}
++
++function fromHex(hex: string): Uint8Array | null {
++  if (!/^[0-9a-f]+$/i.test(hex) || hex.length % 2 !== 0) return null;
++  const out = new Uint8Array(hex.length / 2);
++  for (let i = 0; i < out.length; i++) {
++    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
++  }
++  return out;
++}
++
++export async function createAdminSession(
++  nowMs: number = Date.now()
++): Promise<string | null> {
++  const secret = secretMaterial();
++  if (!secret) return null;
++  const exp = Math.floor(nowMs / 1000) + ADMIN_SESSION_TTL_SEC;
++  const payload = `v1.${exp}`;
++  const key = await hmacKey(secret, ["sign"]);
++  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(payload));
++  return `${payload}.${toHex(sig)}`;
++}
++
++export async function verifyAdminSession(
++  token: string | undefined | null,
++  nowMs: number = Date.now()
++): Promise<boolean> {
++  const secret = secretMaterial();
++  if (!secret || !token) return false;
++  const parts = token.split(".");
++  if (parts.length !== 3 || parts[0] !== "v1") return false;
++  const exp = Number(parts[1]);
++  if (!Number.isFinite(exp) || exp < nowMs / 1000) return false;
++  const sig = fromHex(parts[2]);
++  if (!sig) return false;
++  const key = await hmacKey(secret, ["verify"]);
++  // subtle.verify compares in constant time.
++  return crypto.subtle.verify("HMAC", key, sig, enc.encode(`v1.${exp}`));
++}
++
++/** Convenience for route handlers: reads the cookie off a NextRequest-like object. */
++export async function isAdminRequest(req: {
++  cookies: { get(name: string): { value: string } | undefined };
++}): Promise<boolean> {
++  return verifyAdminSession(req.cookies.get(ADMIN_COOKIE)?.value);
++}
+diff --git a/lib/businessOs/enterprise/checkout.ts b/lib/businessOs/enterprise/checkout.ts
+index fac4176..89cb679 100644
+--- a/lib/businessOs/enterprise/checkout.ts
++++ b/lib/businessOs/enterprise/checkout.ts
+@@ -96,14 +96,18 @@ export async function completeEnterprisePayment(reference: string): Promise<{
+   if (!mod) return { activated: false, status: "unknown_module" };
+ 
+   const expectedKobo = priceInCurrency(mod.priceUsdCents, "NGN").amountMinor;
+-  if (tx.amount != null && Math.abs(Number(tx.amount) - expectedKobo) > 100) {
+-    // allow small FX rounding slack (100 kobo = ₦1)
+-    console.warn(
+-      "[enterprise] amount mismatch",
+-      reference,
+-      tx.amount,
+-      expectedKobo
+-    );
++  // Catalog prices are charged in NGN (see startEnterpriseCheckout). Fail closed on
++  // any other currency or any amount that does not match the module price.
++  const paidCurrency = String(tx.currency || "NGN").toUpperCase();
++  if (paidCurrency !== "NGN") {
++    console.error("[enterprise] currency mismatch", reference, paidCurrency);
++    return { activated: false, status: "currency_mismatch" };
++  }
++  const paidKobo = Number(tx.amount);
++  // 100 kobo (₦1) slack for FX rounding.
++  if (!Number.isFinite(paidKobo) || Math.abs(paidKobo - expectedKobo) > 100) {
++    console.error("[enterprise] amount mismatch", reference, paidKobo, expectedKobo);
++    return { activated: false, status: "amount_mismatch" };
+   }
+ 
+   await activateEntitlement({
+diff --git a/lib/commerceOrderPricing.ts b/lib/commerceOrderPricing.ts
+new file mode 100644
+index 0000000..de0d837
+--- /dev/null
++++ b/lib/commerceOrderPricing.ts
+@@ -0,0 +1,70 @@
++/**
++ * Server-side order pricing. The browser may only say WHICH products and HOW MANY;
++ * names and prices always come from the merchant's catalogue in the database.
++ */
++
++export interface CatalogProductLike {
++  id: string;
++  name: string;
++  priceKobo: number;
++  active?: boolean;
++}
++
++export interface RequestedItem {
++  id?: unknown;
++  qty?: unknown;
++}
++
++export interface PricedItem {
++  id: string;
++  name: string;
++  priceKobo: number;
++  qty: number;
++}
++
++export class OrderPricingError extends Error {
++  status = 400;
++  constructor(message: string) {
++    super(message);
++    this.name = "OrderPricingError";
++  }
++}
++
++const MAX_QTY = 99;
++
++export function priceOrderItems(
++  products: CatalogProductLike[],
++  requested: RequestedItem[]
++): PricedItem[] {
++  const byId = new Map<string, CatalogProductLike>();
++  for (const p of products) {
++    if (p.active !== false) byId.set(String(p.id), p);
++  }
++
++  // Merge duplicate lines so quantity limits apply per product.
++  const qtyById = new Map<string, number>();
++  for (const r of requested) {
++    const id = String(r?.id ?? "").trim();
++    if (!id) throw new OrderPricingError("Every item needs a product id");
++    const qty = Math.floor(Number(r?.qty ?? 1));
++    if (!Number.isFinite(qty) || qty < 1) {
++      throw new OrderPricingError("Quantity must be at least 1");
++    }
++    qtyById.set(id, (qtyById.get(id) || 0) + qty);
++  }
++
++  const items: PricedItem[] = [];
++  for (const [id, qty] of qtyById) {
++    const p = byId.get(id);
++    if (!p) throw new OrderPricingError("Unknown or unavailable product: " + id);
++    items.push({
++      id: String(p.id),
++      name: String(p.name),
++      priceKobo: Math.max(0, Math.round(Number(p.priceKobo) || 0)),
++      qty: Math.min(MAX_QTY, qty),
++    });
++  }
++
++  if (!items.length) throw new OrderPricingError("No valid items");
++  return items;
++}
+diff --git a/lib/completePaidJob.ts b/lib/completePaidJob.ts
+index 46cf4ab..5379d26 100644
+--- a/lib/completePaidJob.ts
++++ b/lib/completePaidJob.ts
+@@ -1,4 +1,4 @@
+-import { getJob, updateJob, Job } from "./jobStore";
++import { getJob, updateJob, claimJobForDeploy, Job } from "./jobStore";
+ import { getPublishFiles } from "./siteStore";
+ import { createRepoWithFiles } from "./githubRepo";
+ import {
+@@ -58,7 +58,8 @@ function humanDeployError(raw: string): string {
+ export async function completePaidJob(
+   jobId: string,
+   username?: string,
+-  force = false
++  force = false,
++  opts: { reclaimDeploying?: boolean } = {}
+ ): Promise<Job> {
+   const job = await getJob(jobId);
+   if (!job) throw new Error(`Job ${jobId} not found`);
+@@ -94,6 +95,18 @@ export async function completePaidJob(
+     });
+   }
+ 
++  // Only one caller may run a deploy at a time (webhook and verify-payment race).
++  // Admin `force` bypasses the claim; explicit retries from /api/deploy may reclaim a
++  // job stuck in "deploying".
++  if (!force) {
++    const from: Job["status"][] = ["draft", "pending_payment", "failed"];
++    if (opts.reclaimDeploying) from.push("deploying");
++    const claimed = await claimJobForDeploy(jobId, from);
++    if (!claimed) {
++      return (await getJob(jobId)) ?? job;
++    }
++  }
++
+   try {
+     await updateJob(jobId, {
+       status: "deploying",
+diff --git a/lib/jobStore.ts b/lib/jobStore.ts
+index d75b8e6..680dd7e 100644
+--- a/lib/jobStore.ts
++++ b/lib/jobStore.ts
+@@ -157,3 +157,22 @@ export async function listJobsByEmail(email: string, limit = 50): Promise<Job[]>
+   if (error) throw new Error(`Supabase list by email failed: ${error.message}`);
+   return (data ?? []).map(mapRow);
+ }
++
++/**
++ * Atomically move a job into "deploying" if (and only if) it is currently in one of
++ * `fromStatuses`. Returns true for the single caller that wins the race, so a webhook
++ * and a verify-payment request arriving together cannot both create a repo / deploy.
++ */
++export async function claimJobForDeploy(
++  id: string,
++  fromStatuses: Job["status"][]
++): Promise<boolean> {
++  const { data, error } = await getSupabase()
++    .from("jobs")
++    .update({ status: "deploying", error: null })
++    .eq("id", id)
++    .in("status", fromStatuses)
++    .select("id");
++  if (error) throw new Error(`Supabase claim failed: ${error.message}`);
++  return (data ?? []).length > 0;
++}
+diff --git a/lib/paystack.ts b/lib/paystack.ts
+index faf6289..795d51d 100644
+--- a/lib/paystack.ts
++++ b/lib/paystack.ts
+@@ -151,6 +151,14 @@ export function assertPaymentForJob(
+     };
+   }
+ 
++  // An add-on (enterprise module) payment must never be accepted as a publish payment.
++  if (String(meta.type || "") === "goke_enterprise_module") {
++    return {
++      ok: false,
++      error: "This payment was for an add-on, not for publishing a site",
++    };
++  }
++
+   if (!isAcceptedPublishPayment(verified.amount, verified.currency)) {
+     return {
+       ok: false,
+diff --git a/lib/premiumShell.ts b/lib/premiumShell.ts
+index 41d1ab5..dc39b3b 100644
+--- a/lib/premiumShell.ts
++++ b/lib/premiumShell.ts
+@@ -638,7 +638,7 @@ export function renderShellSite(
+     .slice(0, 6)
+     .map(
+       (g) =>
+-        `<figure data-goke="container"><img src="\( {E(g.src)}" alt=" \){E(g.alt)}" loading="lazy" data-goke="image"/></figure>`
++        `<figure data-goke="container"><img src="${E(g.src)}" alt="${E(g.alt)}" loading="lazy" data-goke="image"/></figure>`
+     )
+     .join("");
+ 
+@@ -647,7 +647,7 @@ export function renderShellSite(
+     return `${head(title + " · " + content.brand, desc, content.theme.googleFontsHref)}<body data-wa="${E(content.waNumber)}" data-goke-cart-mode="${E(content.cartMode || "commerce")}"> ${x.header}<main><section class="page-top"><div class="section-inner"><h1 data-goke="heading">${E(title)}</h1><p data-goke="text"> ${E(content.lead)}</p></div></section> ${body}</main> ${x.footer}${x.tabbar}</body></html>`;
+   };
+ 
+-  const aboutBody = `<section class="section" data-goke="section" data-section-name="about"><div class="section-inner split"><div class="split-media"><img src="${E(content.aboutImage)}" alt="" data-goke="image"/></div><div class="split-copy"><h2 data-goke="heading"> ${E(content.aboutTitle)}</h2>\( {aboutPs}<ul class="list-check"> ${aboutLi}</ul></div></div></section>`;
++  const aboutBody = `<section class="section" data-goke="section" data-section-name="about"><div class="section-inner split"><div class="split-media"><img src="${E(content.aboutImage)}" alt="" data-goke="image"/></div><div class="split-copy"><h2 data-goke="heading"> ${E(content.aboutTitle)}</h2>${aboutPs}<ul class="list-check"> ${aboutLi}</ul></div></div></section>`;
+ 
+   const servicesBody = assembleServicesBody(plan, content);
+ 
+diff --git a/lib/rateLimit.ts b/lib/rateLimit.ts
+new file mode 100644
+index 0000000..dd27842
+--- /dev/null
++++ b/lib/rateLimit.ts
+@@ -0,0 +1,54 @@
++/**
++ * Minimal in-memory fixed-window rate limiter.
++ *
++ * Honest limitation: on serverless platforms each instance has its own memory, so
++ * this slows brute force but does not enforce a global limit. For a hard limit,
++ * back this with Redis / Upstash / a Supabase table.
++ */
++
++interface Bucket {
++  count: number;
++  resetAt: number;
++}
++
++const buckets = new Map<string, Bucket>();
++const MAX_BUCKETS = 5000;
++
++export function rateLimit(
++  key: string,
++  limit: number,
++  windowMs: number,
++  nowMs: number = Date.now()
++): { ok: boolean; retryAfterSec: number } {
++  if (buckets.size > MAX_BUCKETS) {
++    for (const [k, b] of buckets) {
++      if (b.resetAt <= nowMs) buckets.delete(k);
++    }
++  }
++
++  const existing = buckets.get(key);
++  if (!existing || existing.resetAt <= nowMs) {
++    buckets.set(key, { count: 1, resetAt: nowMs + windowMs });
++    return { ok: true, retryAfterSec: 0 };
++  }
++
++  existing.count += 1;
++  if (existing.count > limit) {
++    return {
++      ok: false,
++      retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - nowMs) / 1000)),
++    };
++  }
++  return { ok: true, retryAfterSec: 0 };
++}
++
++export function clientIp(headers: { get(name: string): string | null }): string {
++  const fwd = headers.get("x-forwarded-for");
++  if (fwd) return fwd.split(",")[0].trim() || "unknown";
++  return headers.get("x-real-ip")?.trim() || "unknown";
++}
++
++/** Test helper. */
++export function _resetRateLimit(): void {
++  buckets.clear();
++}
+diff --git a/lib/safeEqual.ts b/lib/safeEqual.ts
+new file mode 100644
+index 0000000..e1b732b
+--- /dev/null
++++ b/lib/safeEqual.ts
+@@ -0,0 +1,12 @@
++import { createHash, timingSafeEqual } from "crypto";
++
++/**
++ * Constant-time string comparison. Hashing first means the two buffers are always
++ * the same length, so length differences do not leak through timing either.
++ * Node runtime only (do not import from Edge middleware).
++ */
++export function safeEqual(a: string, b: string): boolean {
++  const ha = createHash("sha256").update(a, "utf8").digest();
++  const hb = createHash("sha256").update(b, "utf8").digest();
++  return timingSafeEqual(ha, hb);
++}
+diff --git a/lib/siteBlocks.ts b/lib/siteBlocks.ts
+index 95ff08a..b9f9b8d 100644
+--- a/lib/siteBlocks.ts
++++ b/lib/siteBlocks.ts
+@@ -97,7 +97,7 @@ export function renderHero(hero: HeroBlockId, c: ShellContent): string {
+   const actions = `
+     <div class="hero-actions">
+       <a href="contact.html" class="btn btn-primary" id="cta-button" data-goke="button">${E(c.primaryCta)}</a>
+-      <a href="\( {E(secondaryHref)}" class="btn btn-outline" data-goke="button"> \){E(c.secondaryCta)}</a>
++      <a href="${E(secondaryHref)}" class="btn btn-outline" data-goke="button">${E(c.secondaryCta)}</a>
+     </div>`;
+   const metrics = c.metrics
+     .slice(0, 3)
+@@ -249,7 +249,7 @@ export function renderSection(id: SectionBlockId, c: ShellContent): string {
+         ) || c.nav?.some((n) => /shoot/i.test(n.label));
+       const label = isPortrait ? "Studio" : "Practice";
+       const title = isPortrait ? "What we shoot" : "How we work with you";
+-      return `<section class="section site-section reveal" data-goke="section" data-section-name="services" style="background:var(--ink-2);border-block:1px solid var(--line)"><div class="section-inner"><p class="section-label" data-goke="text">\( {label}</p><h2 class="section-title" data-goke="heading"> \){title}</h2><div class="svc-list">${servicesList(c)}</div></div></section>`;
++      return `<section class="section site-section reveal" data-goke="section" data-section-name="services" style="background:var(--ink-2);border-block:1px solid var(--line)"><div class="section-inner"><p class="section-label" data-goke="text">${label}</p><h2 class="section-title" data-goke="heading">${title}</h2><div class="svc-list">${servicesList(c)}</div></div></section>`;
+     }
+     case "offerings_editorial":
+       return `<section class="section site-section reveal" data-goke="section" data-section-name="services"><div class="section-inner"><p class="section-label" data-goke="text">Offerings</p><h2 class="section-title" data-goke="heading">Signature experiences</h2><p class="section-copy" data-goke="text">${E(c.lead)}</p><div class="svc-grid">${servicesGrid(c)}</div><p style="margin-top:2rem;text-align:center"><a href="services.html" class="btn btn-ghost" data-goke="button">View all</a></p></div></section>`;
+@@ -261,7 +261,7 @@ export function renderSection(id: SectionBlockId, c: ShellContent): string {
+       const isPortrait = c.nav?.some((n) => /shoot|gallery/i.test(n.label));
+       const label = isPortrait ? "Selected work" : "Atmosphere";
+       const title = isPortrait ? "From the studio" : "A visual journal";
+-      return `<section class="section site-section reveal" data-goke="section" data-section-name="gallery"><div class="section-inner"><p class="section-label" data-goke="text">\( {label}</p><h2 class="section-title" data-goke="heading"> \){title}</h2><div class="mosaic">${mosaicHtml(c)}</div><p style="margin-top:1.5rem;text-align:center"><a href="gallery.html" class="btn btn-ghost" data-goke="button">Full gallery</a></p></div></section>`;
++      return `<section class="section site-section reveal" data-goke="section" data-section-name="gallery"><div class="section-inner"><p class="section-label" data-goke="text">${label}</p><h2 class="section-title" data-goke="heading">${title}</h2><div class="mosaic">${mosaicHtml(c)}</div><p style="margin-top:1.5rem;text-align:center"><a href="gallery.html" class="btn btn-ghost" data-goke="button">Full gallery</a></p></div></section>`;
+     }
+     case "quotes": {
+       const q = quotesHtml(c);
+diff --git a/lib/siteHeaders.ts b/lib/siteHeaders.ts
+new file mode 100644
+index 0000000..db5ca9d
+--- /dev/null
++++ b/lib/siteHeaders.ts
+@@ -0,0 +1,47 @@
++/**
++ * Response headers for user-generated content served from /api/site/*.
++ *
++ * Threat: customer HTML/SVG is served from the same origin as the app (and the admin
++ * cookie). If someone opens a malicious draft as a top-level page, its script would
++ * run with that origin's privileges.
++ *
++ * Mitigation:
++ *  - HTML opened as a top-level page gets a CSP sandbox WITHOUT allow-same-origin, so
++ *    it runs in an opaque origin and cannot read cookies or call same-origin APIs.
++ *  - HTML inside our own preview/editor iframe is exempt, because the editor needs
++ *    same-origin access to the iframe document. That gap is closed properly only by
++ *    serving user content from a separate origin (e.g. preview.<your-domain>).
++ *  - SVG is served with a locked-down CSP so embedded script cannot run.
++ *  - nosniff everywhere.
++ */
++
++const HTML_TOP_LEVEL_SANDBOX =
++  "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals";
++
++const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
++
++export function siteResponseHeaders(opts: {
++  /** Lower-case extension including the dot, e.g. ".html" */
++  ext: string;
++  /** Value of the Sec-Fetch-Dest request header, if any */
++  secFetchDest: string | null;
++}): Record<string, string> {
++  const headers: Record<string, string> = {
++    "X-Content-Type-Options": "nosniff",
++  };
++
++  if (opts.ext === ".svg") {
++    headers["Content-Security-Policy"] = SVG_CSP;
++    return headers;
++  }
++
++  if (opts.ext === ".html" || opts.ext === ".htm") {
++    const dest = (opts.secFetchDest || "").toLowerCase();
++    const framed = dest === "iframe" || dest === "frame";
++    if (!framed) {
++      headers["Content-Security-Policy"] = HTML_TOP_LEVEL_SANDBOX;
++    }
++  }
++
++  return headers;
++}
+diff --git a/middleware.ts b/middleware.ts
+index e909071..3775bdb 100644
+--- a/middleware.ts
++++ b/middleware.ts
+@@ -1,24 +1,22 @@
+ import { NextRequest, NextResponse } from "next/server";
++import { ADMIN_COOKIE, verifyAdminSession } from "@/lib/adminSession";
+ 
+-// Single-admin gate: the whole /admin area (and its API routes) requires a
+-// cookie whose value matches ADMIN_PASSWORD exactly. There's no session
+-// database and no per-user accounts -- this is meant for one operator (you)
+-// checking on job status, not a multi-admin system. The cookie is
+-// httpOnly + secure, so it's never readable from browser JS and only ever
+-// sent over HTTPS to this same origin.
++// Single-admin gate: the whole /admin area (and its API routes) requires a signed,
++// expiring session cookie issued by /api/admin/login. The cookie never contains the
++// admin password. It is httpOnly + secure, so it is not readable from browser JS and
++// is only sent over HTTPS to this origin.
+ const PUBLIC_PATHS = new Set(["/admin/login", "/api/admin/login"]);
+ 
+-export function middleware(req: NextRequest) {
++export async function middleware(req: NextRequest) {
+   const { pathname } = req.nextUrl;
+ 
+   if (PUBLIC_PATHS.has(pathname)) {
+     return NextResponse.next();
+   }
+ 
+-  const cookie = req.cookies.get("admin_session")?.value;
+-  const expected = process.env.ADMIN_PASSWORD;
++  const ok = await verifyAdminSession(req.cookies.get(ADMIN_COOKIE)?.value);
+ 
+-  if (!expected || cookie !== expected) {
++  if (!ok) {
+     if (pathname.startsWith("/api/")) {
+       return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+     }
+diff --git a/package.json b/package.json
+index eb49da4..ca0085d 100644
+--- a/package.json
++++ b/package.json
+@@ -5,7 +5,9 @@
+   "scripts": {
+     "dev": "next dev",
+     "build": "next build",
+-    "start": "next start"
++    "start": "next start",
++    "test": "vitest run",
++    "typecheck": "tsc --noEmit"
+   },
+   "dependencies": {
+     "@noble/hashes": "^2.4.0",
+@@ -23,6 +25,7 @@
+     "@types/adm-zip": "^0.5.5",
+     "@types/node": "^22.0.0",
+     "@types/react": "^18.3.0",
+-    "typescript": "^5.5.0"
++    "typescript": "^5.5.0",
++    "vitest": "^3.2.4"
+   }
+ }
+diff --git a/tests/adminSession.test.ts b/tests/adminSession.test.ts
+new file mode 100644
+index 0000000..e9b57dc
+--- /dev/null
++++ b/tests/adminSession.test.ts
+@@ -0,0 +1,52 @@
++import { describe, it, expect, beforeEach } from "vitest";
++import {
++  createAdminSession,
++  verifyAdminSession,
++} from "../lib/adminSession";
++
++beforeEach(() => {
++  process.env.ADMIN_PASSWORD = "correct horse battery staple";
++  delete process.env.ADMIN_SESSION_SECRET;
++});
++
++describe("admin session", () => {
++  it("round-trips and never contains the password", async () => {
++    const token = await createAdminSession();
++    expect(token).toBeTruthy();
++    expect(token).not.toContain("correct horse");
++    expect(await verifyAdminSession(token)).toBe(true);
++  });
++
++  it("rejects the raw password, empty values and garbage", async () => {
++    expect(await verifyAdminSession("correct horse battery staple")).toBe(false);
++    expect(await verifyAdminSession("")).toBe(false);
++    expect(await verifyAdminSession(undefined)).toBe(false);
++    expect(await verifyAdminSession("v1.9999999999.zz")).toBe(false);
++  });
++
++  it("rejects a tampered expiry or signature", async () => {
++    const token = (await createAdminSession())!;
++    const [v, exp, sig] = token.split(".");
++    expect(await verifyAdminSession(`${v}.${Number(exp) + 1000}.${sig}`)).toBe(false);
++    const flipped = sig.slice(0, -1) + (sig.endsWith("0") ? "1" : "0");
++    expect(await verifyAdminSession(`${v}.${exp}.${flipped}`)).toBe(false);
++  });
++
++  it("expires", async () => {
++    const issued = Date.now() - 8 * 24 * 60 * 60 * 1000; // 8 days ago, TTL is 7
++    const token = (await createAdminSession(issued))!;
++    expect(await verifyAdminSession(token)).toBe(false);
++  });
++
++  it("is invalidated by changing the secret", async () => {
++    const token = await createAdminSession();
++    process.env.ADMIN_SESSION_SECRET = "a-different-long-random-secret";
++    expect(await verifyAdminSession(token)).toBe(false);
++  });
++
++  it("fails closed when no secret is configured", async () => {
++    delete process.env.ADMIN_PASSWORD;
++    expect(await createAdminSession()).toBeNull();
++    expect(await verifyAdminSession("v1.9999999999.00")).toBe(false);
++  });
++});
+diff --git a/tests/commerceOrderPricing.test.ts b/tests/commerceOrderPricing.test.ts
+new file mode 100644
+index 0000000..8405335
+--- /dev/null
++++ b/tests/commerceOrderPricing.test.ts
+@@ -0,0 +1,57 @@
++import { describe, it, expect } from "vitest";
++import {
++  priceOrderItems,
++  OrderPricingError,
++} from "../lib/commerceOrderPricing";
++
++const catalogue = [
++  { id: "a", name: "Ankara dress", priceKobo: 1_500_000, active: true },
++  { id: "b", name: "Head wrap", priceKobo: 300_000, active: true },
++  { id: "c", name: "Retired item", priceKobo: 100, active: false },
++];
++
++describe("priceOrderItems", () => {
++  it("uses catalogue prices and ignores anything the browser claims", () => {
++    const items = priceOrderItems(catalogue, [
++      { id: "a", qty: 2, priceKobo: 1, name: "FREE" } as never,
++    ]);
++    expect(items).toEqual([
++      { id: "a", name: "Ankara dress", priceKobo: 1_500_000, qty: 2 },
++    ]);
++  });
++
++  it("merges duplicate lines", () => {
++    const items = priceOrderItems(catalogue, [
++      { id: "b", qty: 1 },
++      { id: "b", qty: 2 },
++    ]);
++    expect(items).toHaveLength(1);
++    expect(items[0].qty).toBe(3);
++  });
++
++  it("rejects unknown and inactive products", () => {
++    expect(() => priceOrderItems(catalogue, [{ id: "zzz", qty: 1 }])).toThrow(
++      OrderPricingError
++    );
++    expect(() => priceOrderItems(catalogue, [{ id: "c", qty: 1 }])).toThrow(
++      OrderPricingError
++    );
++  });
++
++  it("rejects missing ids and bad quantities", () => {
++    expect(() => priceOrderItems(catalogue, [{ qty: 1 }])).toThrow(
++      OrderPricingError
++    );
++    expect(() => priceOrderItems(catalogue, [{ id: "a", qty: 0 }])).toThrow(
++      OrderPricingError
++    );
++    expect(() => priceOrderItems(catalogue, [{ id: "a", qty: -3 }])).toThrow(
++      OrderPricingError
++    );
++  });
++
++  it("caps quantity at 99 and rejects empty orders", () => {
++    expect(priceOrderItems(catalogue, [{ id: "a", qty: 500 }])[0].qty).toBe(99);
++    expect(() => priceOrderItems(catalogue, [])).toThrow(OrderPricingError);
++  });
++});
+diff --git a/tests/paymentBinding.test.ts b/tests/paymentBinding.test.ts
+new file mode 100644
+index 0000000..14bd1b7
+--- /dev/null
++++ b/tests/paymentBinding.test.ts
+@@ -0,0 +1,28 @@
++import { describe, it, expect } from "vitest";
++import { assertPaymentForJob } from "../lib/paystack";
++import { NGN_AMOUNT_KOBO } from "../lib/pricing";
++
++const ok = {
++  status: "success",
++  amount: NGN_AMOUNT_KOBO,
++  currency: "NGN",
++  metadata: { jobId: "job1" },
++};
++
++describe("assertPaymentForJob", () => {
++  it("accepts a successful, correctly bound payment", () => {
++    expect(assertPaymentForJob(ok, "job1")).toEqual({ ok: true });
++  });
++  it("rejects a payment for another job", () => {
++    expect(assertPaymentForJob(ok, "job2").ok).toBe(false);
++  });
++  it("rejects missing metadata, wrong amount and unsuccessful status", () => {
++    expect(assertPaymentForJob({ ...ok, metadata: {} }, "job1").ok).toBe(false);
++    expect(assertPaymentForJob({ ...ok, amount: 100 }, "job1").ok).toBe(false);
++    expect(assertPaymentForJob({ ...ok, status: "failed" }, "job1").ok).toBe(false);
++  });
++  it("rejects an add-on payment used to publish a site", () => {
++    const addon = { ...ok, metadata: { jobId: "job1", type: "goke_enterprise_module" } };
++    expect(assertPaymentForJob(addon, "job1").ok).toBe(false);
++  });
++});
+diff --git a/tests/rateLimit.test.ts b/tests/rateLimit.test.ts
+new file mode 100644
+index 0000000..35856ac
+--- /dev/null
++++ b/tests/rateLimit.test.ts
+@@ -0,0 +1,21 @@
++import { describe, it, expect, beforeEach } from "vitest";
++import { rateLimit, _resetRateLimit } from "../lib/rateLimit";
++
++beforeEach(() => _resetRateLimit());
++
++describe("rateLimit", () => {
++  it("allows up to the limit then blocks with a retry hint", () => {
++    const t = 1_000_000;
++    for (let i = 0; i < 3; i++) expect(rateLimit("k", 3, 60_000, t).ok).toBe(true);
++    const blocked = rateLimit("k", 3, 60_000, t + 1000);
++    expect(blocked.ok).toBe(false);
++    expect(blocked.retryAfterSec).toBeGreaterThan(0);
++  });
++
++  it("resets after the window and isolates keys", () => {
++    const t = 1_000_000;
++    for (let i = 0; i < 4; i++) rateLimit("a", 3, 60_000, t);
++    expect(rateLimit("b", 3, 60_000, t).ok).toBe(true);
++    expect(rateLimit("a", 3, 60_000, t + 61_000).ok).toBe(true);
++  });
++});
+diff --git a/tests/siteHeaders.test.ts b/tests/siteHeaders.test.ts
+new file mode 100644
+index 0000000..c4f0c9a
+--- /dev/null
++++ b/tests/siteHeaders.test.ts
+@@ -0,0 +1,31 @@
++import { describe, it, expect } from "vitest";
++import { siteResponseHeaders } from "../lib/siteHeaders";
++
++describe("siteResponseHeaders", () => {
++  it("sandboxes HTML opened as a top-level page", () => {
++    const h = siteResponseHeaders({ ext: ".html", secFetchDest: "document" });
++    expect(h["Content-Security-Policy"]).toContain("sandbox");
++    expect(h["Content-Security-Policy"]).not.toContain("allow-same-origin");
++    expect(h["X-Content-Type-Options"]).toBe("nosniff");
++  });
++
++  it("sandboxes HTML when the fetch destination is unknown (safe default)", () => {
++    const h = siteResponseHeaders({ ext: ".html", secFetchDest: null });
++    expect(h["Content-Security-Policy"]).toContain("sandbox");
++  });
++
++  it("leaves HTML alone inside the preview/editor iframe", () => {
++    const h = siteResponseHeaders({ ext: ".html", secFetchDest: "iframe" });
++    expect(h["Content-Security-Policy"]).toBeUndefined();
++  });
++
++  it("locks down SVG everywhere", () => {
++    const h = siteResponseHeaders({ ext: ".svg", secFetchDest: "iframe" });
++    expect(h["Content-Security-Policy"]).toContain("default-src 'none'");
++  });
++
++  it("only adds nosniff for other assets", () => {
++    const h = siteResponseHeaders({ ext: ".css", secFetchDest: "style" });
++    expect(h).toEqual({ "X-Content-Type-Options": "nosniff" });
++  });
++});
+diff --git a/tests/templateLiterals.test.ts b/tests/templateLiterals.test.ts
+new file mode 100644
+index 0000000..916b107
+--- /dev/null
++++ b/tests/templateLiterals.test.ts
+@@ -0,0 +1,34 @@
++import { describe, it, expect } from "vitest";
++import { readdirSync, readFileSync, statSync } from "fs";
++import { join } from "path";
++
++// Regression: a copy/paste pipeline once rewrote pairs of "$" characters as the math
++// delimiters \( and \), turning `${a}${b}` into `\( {a} \){b}` and silently breaking
++// generated customer sites and payment URLs.
++const MANGLED = /\\\( *\{|\\\) *\{/;
++const ROOTS = ["lib", "app", "src"];
++
++function walk(dir: string, out: string[] = []): string[] {
++  for (const name of readdirSync(dir)) {
++    const full = join(dir, name);
++    if (statSync(full).isDirectory()) walk(full, out);
++    else if (/\.(ts|tsx)$/.test(name)) out.push(full);
++  }
++  return out;
++}
++
++describe("source hygiene", () => {
++  it("contains no mangled template literals", () => {
++    const offenders: string[] = [];
++    for (const root of ROOTS) {
++      for (const file of walk(join(process.cwd(), root))) {
++        readFileSync(file, "utf8")
++          .split("\n")
++          .forEach((line, i) => {
++            if (MANGLED.test(line)) offenders.push(`${file}:${i + 1}`);
++          });
++      }
++    }
++    expect(offenders).toEqual([]);
++  });
++});
+diff --git a/vitest.config.ts b/vitest.config.ts
+new file mode 100644
+index 0000000..ddbb57e
+--- /dev/null
++++ b/vitest.config.ts
+@@ -0,0 +1,12 @@
++import { defineConfig } from "vitest/config";
++import path from "path";
++
++export default defineConfig({
++  test: {
++    environment: "node",
++    include: ["tests/**/*.test.ts"],
++  },
++  resolve: {
++    alias: { "@": path.resolve(__dirname) },
++  },
++});
