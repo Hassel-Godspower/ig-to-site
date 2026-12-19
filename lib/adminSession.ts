@@ -71,9 +71,12 @@ export async function verifyAdminSession(
   if (!Number.isFinite(exp) || exp < nowMs / 1000) return false;
   const sig = fromHex(parts[2]);
   if (!sig) return false;
+  // subtle.verify expects BufferSource with a real ArrayBuffer (not ArrayBufferLike).
+  const sigBytes = new Uint8Array(sig.byteLength);
+  sigBytes.set(sig);
   const key = await hmacKey(secret, ["verify"]);
   // subtle.verify compares in constant time.
-  return crypto.subtle.verify("HMAC", key, sig, enc.encode(`v1.${exp}`));
+  return crypto.subtle.verify("HMAC", key, sigBytes, enc.encode(`v1.${exp}`));
 }
 
 /** Convenience for route handlers: reads the cookie off a NextRequest-like object. */
