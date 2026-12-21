@@ -62,6 +62,7 @@ import type { DesignTokens } from "@/src/goke-editor/types/document";
 import { DEFAULT_TOKENS } from "@/src/goke-editor/types/document";
 import { saveTemplate } from "@/lib/templateStore";
 import { ensureEditToken, editAuthHeaders } from "@/lib/editTokenClient";
+import { LiveSuccessPanel } from "@/app/components/marketing/LiveSuccessPanel";
 
 import "@/src/goke-editor/components/goke-components";
 import "@/src/goke-editor/components/site-markers";
@@ -99,6 +100,7 @@ export default function PreviewPage() {
   const [email, setEmail] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [siteUrl, setSiteUrl] = useState<string | null>(null);
+  const [showLivePanel, setShowLivePanel] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [builderReady, setBuilderReady] = useState(false);
 
@@ -1234,6 +1236,7 @@ export default function PreviewPage() {
         <main className="goke-canvas-wrap" data-tour="tour-canvas" style={{ position: "relative" }}>
           <div
             className="goke-canvas-frame"
+            data-phone-chrome={device === "mobile" ? "true" : undefined}
             style={{
               width: frameWidthStyle,
               maxWidth: "none",
@@ -1520,6 +1523,14 @@ export default function PreviewPage() {
           Edit
         </button>
       </nav>
+
+
+      {phase === "live" && siteUrl && showLivePanel ? (
+        <LiveSuccessPanel
+          siteUrl={siteUrl}
+          onDismiss={() => setShowLivePanel(false)}
+        />
+      ) : null}
 
       <EditorTour
         open={tourOpen && phase === "editing"}
