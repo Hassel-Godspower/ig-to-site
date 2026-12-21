@@ -21,8 +21,7 @@ export function SiteFooter() {
               <span className="gk-logo-word">gòke</span>
             </div>
             <p className="gk-footer-tagline">
-              Instagram or LinkedIn / CV to a real website — generate, edit, publish when
-              you&apos;re ready.
+              From social presence to a web app you own.
             </p>
             <p className="gk-footer-by">
               A product of <strong>HighValue Solutions</strong>
@@ -35,37 +34,27 @@ export function SiteFooter() {
           </div>
           <div>
             <h4>Product</h4>
-            <Link href="/builders">Builders</Link>
-            <Link href="/why">Why gòke</Link>
-            <Link href="/own-your-presence">Own your presence</Link>
-            <a href="/#how">How it works</a>
-            <a href="/#editor">Editor</a>
-            <a href="/#templates">Templates</a>
+            <Link href="/business">Business</Link>
+            <Link href="/professionals">Professionals</Link>
             <a href="/#pricing">Pricing</a>
           </div>
           <div>
             <h4>Help</h4>
-            <Link href="/how-to-export">Export guide</Link>
-            <a href="/#about-goke">About</a>
-            <a href="/#start">Instagram path</a>
-            <a href="/#professional">LinkedIn / CV path</a>
-            <a href="/#demo">View demo</a>
+            <a href="/#q-and-a">Q&amp;A</a>
+            <Link href="/how-to-export">How to export Instagram</Link>
             <a href={WA} target="_blank" rel="noopener noreferrer">
-              Contact on WhatsApp
+              Support
             </a>
           </div>
           <div>
             <h4>Company</h4>
             <Link href="/founder">Founder</Link>
-            <Link href="/support">Support gòke</Link>
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>
           </div>
         </div>
         <div className="gk-footer-bottom">
-          <span>
-            © {new Date().getFullYear()} HighValue Solutions
-          </span>
+          <span>© {new Date().getFullYear()} HighValue Solutions</span>
           <nav className="gk-footer-bottom-nav" aria-label="Company">
             <span>gòke by HighValue</span>
           </nav>

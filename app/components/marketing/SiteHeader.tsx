@@ -25,30 +25,24 @@ export function SiteHeader() {
         </Link>
 
         <nav className={`gk-nav${open ? " open" : ""}`} aria-label="Primary">
-          <a href="/#start" onClick={close}>
-            Instagram
-          </a>
-          <a href="/#professional" onClick={close}>
-            LinkedIn / CV
-          </a>
-          <a href="/#how" onClick={close}>
+          <a href="/#from-social-to-web-app" onClick={close}>
             How it works
-          </a>
-          <a href="/#live-examples" onClick={close}>
-            Live sites
-          </a>
-          <a href="/#demo" onClick={close}>
-            Demo
           </a>
           <a href="/#pricing" onClick={close}>
             Pricing
           </a>
+          <a href="/#q-and-a" onClick={close}>
+            Q&amp;A
+          </a>
+          <a href="/#who-builds-goke" onClick={close}>
+            Who builds gòke
+          </a>
           <a
-            href="/#start"
+            href="/#start-free"
             className="gk-nav-mobile-cta gk-btn gk-btn-primary"
             onClick={close}
           >
-            Generate site
+            Start free
           </a>
         </nav>
 
@@ -64,8 +58,8 @@ export function SiteHeader() {
             {open ? "Close" : "Menu"}
           </button>
           <div className="gk-nav-actions">
-            <a href="/#start" className="gk-btn gk-btn-primary">
-              Generate site
+            <a href="/#start-free" className="gk-btn gk-btn-primary">
+              Start free
             </a>
           </div>
         </div>
