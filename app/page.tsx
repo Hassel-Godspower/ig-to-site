@@ -13,7 +13,7 @@ import { WhoBuildsGoke } from "./components/marketing/WhoBuildsGoke";
  */
 export default function HomePage() {
   return (
-    <div className="goke-home">
+    <div className="goke-home goke-marketing-shell">
       <SiteHeader />
 
       <main>

@@ -1,0 +1,347 @@
+/* Phase 2 — path flow, combobox, staged gen, live panel, phone chrome */
+
+/* Combobox */
+.goke-combobox { position: relative; margin-bottom: 0.85rem; }
+.goke-combobox-field {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--gk-border);
+  border-radius: 12px;
+  background: var(--gk-surface);
+  overflow: hidden;
+}
+.goke-combobox-field.open { border-color: var(--gk-accent); }
+.goke-combobox-field input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--gk-text);
+  padding: 0.75rem 0.9rem;
+  font: inherit;
+  min-height: 44px;
+  outline: none;
+}
+.goke-combobox-toggle {
+  border: 0;
+  background: var(--gk-surface-2);
+  color: var(--gk-muted);
+  padding: 0 0.85rem;
+  cursor: pointer;
+  min-width: 44px;
+}
+.goke-combobox-list {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  max-height: 240px;
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid var(--gk-border);
+  background: var(--gk-surface);
+  box-shadow: var(--goke-shadow, 0 10px 30px rgba(11,13,18,.12));
+}
+.goke-combobox-list button {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--gk-text);
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-height: 44px;
+  font: inherit;
+}
+.goke-combobox-list button:hover,
+.goke-combobox-list button.active {
+  background: var(--gk-accent-soft);
+}
+.goke-combobox-list small {
+  color: var(--gk-faint);
+  font-size: 0.75rem;
+}
+.goke-combobox-empty {
+  padding: 0.75rem;
+  color: var(--gk-muted);
+  font-size: 0.9rem;
+}
+
+/* Staged generation */
+.goke-staged {
+  margin: 0.75rem 0 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background: var(--gk-surface-2);
+  border: 1px solid var(--gk-border);
+}
+.goke-staged-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.goke-staged-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.9rem;
+  color: var(--gk-faint);
+}
+.goke-staged-list li.done { color: var(--goke-success, #13A06F); }
+.goke-staged-list li.current {
+  color: var(--gk-text);
+  font-weight: 600;
+}
+.goke-staged-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.goke-staged-list li.current .goke-staged-dot {
+  box-shadow: 0 0 0 4px var(--gk-accent-soft);
+}
+
+/* Path page phone mock */
+.goke-path-layout {
+  display: grid;
+  gap: 1.75rem;
+}
+@media (min-width: 960px) {
+  .goke-path-layout {
+    grid-template-columns: 1.15fr 0.85fr;
+    align-items: start;
+  }
+}
+.goke-phone {
+  width: min(100%, 280px);
+  margin: 0 auto;
+  border-radius: 28px;
+  border: 2px solid var(--gk-border);
+  background: var(--goke-ink, #0B0D12);
+  padding: 12px 10px 18px;
+  box-shadow: var(--goke-shadow, 0 10px 30px rgba(11,13,18,.12));
+}
+.goke-phone-notch {
+  width: 88px;
+  height: 18px;
+  border-radius: 999px;
+  background: #1a1d24;
+  margin: 0 auto 10px;
+}
+.goke-phone-screen {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--gk-surface);
+  min-height: 420px;
+  border: 1px solid var(--gk-border);
+}
+.goke-phone-screen-inner {
+  padding: 1rem 0.85rem 4.5rem;
+  color: var(--gk-text);
+}
+.goke-phone-screen-inner h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+}
+.goke-phone-screen-inner p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--gk-muted);
+  line-height: 1.45;
+}
+.goke-phone-tabs {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  padding: 0.45rem 0.35rem calc(0.45rem + env(safe-area-inset-bottom, 0px));
+  background: color-mix(in srgb, var(--gk-surface) 92%, transparent);
+  border-top: 1px solid var(--gk-border);
+  font-size: 0.65rem;
+  text-align: center;
+  color: var(--gk-faint);
+}
+.goke-phone-tabs span strong {
+  display: block;
+  font-size: 0.9rem;
+  line-height: 1.1;
+  margin-bottom: 0.1rem;
+  color: var(--gk-text);
+}
+
+/* Install demo sheet inside phone */
+.goke-install-demo {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2.6rem;
+  padding: 0 0.5rem;
+  z-index: 2;
+}
+.goke-install-demo-sheet {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 14px;
+  background: var(--gk-bg-elevated);
+  border: 1px solid var(--gk-border);
+  box-shadow: 0 8px 24px rgba(11,13,18,.18);
+}
+.goke-install-demo-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--gk-accent);
+  color: var(--gk-on-accent, #fff);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.goke-install-demo-sheet strong {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--gk-text);
+}
+.goke-install-demo-sheet p {
+  margin: 0.1rem 0 0;
+  font-size: 0.65rem;
+  color: var(--gk-muted);
+  line-height: 1.3;
+}
+.goke-install-demo-cta {
+  margin-left: auto;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--gk-accent);
+  flex-shrink: 0;
+}
+
+/* Live success panel */
+.goke-live-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(11, 13, 18, 0.55);
+  backdrop-filter: blur(6px);
+}
+.goke-live-card {
+  width: min(100%, 560px);
+  max-height: min(92vh, 720px);
+  overflow: auto;
+  border-radius: 16px;
+  background: var(--gk-surface);
+  border: 1px solid var(--gk-border);
+  padding: 1.35rem 1.25rem 1.15rem;
+  box-shadow: 0 20px 50px rgba(0,0,0,.25);
+}
+.goke-live-kicker {
+  margin: 0 0 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--goke-success, #13A06F);
+}
+.goke-live-card h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.35rem;
+}
+.goke-live-url {
+  margin: 0 0 1.15rem;
+  word-break: break-all;
+}
+.goke-live-url a { color: var(--gk-accent); }
+.goke-live-grid {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 560px) {
+  .goke-live-grid { grid-template-columns: 180px 1fr; align-items: start; }
+}
+.goke-live-qr {
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--gk-muted);
+}
+.goke-live-qr img {
+  display: block;
+  width: 180px;
+  height: 180px;
+  margin: 0 auto 0.4rem;
+  border-radius: 12px;
+  background: #fff;
+}
+.goke-live-install h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+.goke-live-install ol {
+  margin: 0 0 1rem;
+  padding-left: 1.15rem;
+  color: var(--gk-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.goke-live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.goke-live-dismiss {
+  display: block;
+  width: 100%;
+  margin-top: 1rem;
+  border: 0;
+  background: transparent;
+  color: var(--gk-muted);
+  cursor: pointer;
+  min-height: 44px;
+  font: inherit;
+}
+
+/* Editor phone chrome when mobile breakpoint */
+.goke-canvas-frame[data-phone-chrome="true"] {
+  border-radius: 28px;
+  border: 2px solid var(--gk-border, #333);
+  padding: 10px 8px 14px;
+  background: #0b0d12;
+  box-shadow: 0 12px 40px rgba(0,0,0,.35);
+}
+.goke-canvas-frame[data-phone-chrome="true"] .goke-canvas {
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+/* Hide global app tab bar on marketing / path entry pages to avoid stacking with sticky CTA */
+body.goke-marketing-shell .gk-app-tabbar {
+  display: none !important;
+}
+body.goke-marketing-shell {
+  padding-bottom: 0;
+}
+@media (max-width: 767px) {
+  body.goke-marketing-shell .goke-home {
+    padding-bottom: 5.5rem;
+  }
+}
