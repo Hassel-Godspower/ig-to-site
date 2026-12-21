@@ -1,0 +1,411 @@
+/* Phase 1 homepage — mobile-first 390px baseline */
+
+.goke-home {
+  --home-pad: clamp(1.25rem, 4vw, 2rem);
+}
+
+.goke-container {
+  width: min(100% - 2 * var(--home-pad, 1.25rem), var(--goke-max, 1120px));
+  margin-inline: auto;
+}
+
+/* Sticky mobile CTA */
+.goke-sticky-cta {
+  display: none;
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 40;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  background: color-mix(in srgb, var(--gk-bg) 92%, transparent);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--gk-border);
+}
+@media (max-width: 767px) {
+  .goke-sticky-cta { display: block; }
+  body { padding-bottom: 5.5rem; }
+}
+.goke-sticky-cta a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  width: 100%;
+  border-radius: var(--goke-radius-pill, 999px);
+  background: var(--gk-accent);
+  color: var(--gk-on-accent);
+  font-weight: 600;
+  text-decoration: none;
+  font-size: 1rem;
+}
+.goke-sticky-cta a:hover { background: var(--gk-accent-hover); }
+
+/* Hero */
+.goke-hero {
+  padding: 3rem 0 2.5rem;
+}
+@media (min-width: 768px) {
+  .goke-hero { padding: 4.5rem 0 3.5rem; }
+}
+.goke-eyebrow {
+  display: inline-block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--gk-muted);
+  margin: 0 0 1rem;
+}
+.goke-hero h1 {
+  font-size: clamp(1.85rem, 5.5vw, 3.25rem);
+  line-height: 1.1;
+  font-weight: 700;
+  margin: 0 0 1rem;
+  color: var(--gk-text);
+  max-width: 18ch;
+}
+.goke-hero-sub {
+  font-size: clamp(1rem, 2.4vw, 1.125rem);
+  line-height: 1.55;
+  color: var(--gk-muted);
+  max-width: 42rem;
+  margin: 0 0 2rem;
+}
+.goke-prompt {
+  font-weight: 600;
+  font-size: 1rem;
+  margin: 0 0 1rem;
+  color: var(--gk-text);
+}
+
+/* Path cards */
+.goke-path-grid {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 720px) {
+  .goke-path-grid { grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+}
+.goke-path-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.35rem 1.25rem 1.25rem;
+  border-radius: var(--goke-radius, 16px);
+  background: var(--gk-surface);
+  border: 1px solid var(--gk-border);
+  box-shadow: var(--goke-shadow);
+  text-decoration: none;
+  color: inherit;
+  transition: transform var(--goke-ease), border-color var(--goke-ease), box-shadow var(--goke-ease);
+  min-height: 100%;
+}
+.goke-path-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--path-accent, var(--gk-accent));
+  box-shadow: 0 14px 36px rgba(11, 13, 18, 0.12);
+}
+.goke-path-card:focus-visible {
+  outline: 2px solid var(--path-accent, var(--gk-accent));
+  outline-offset: 3px;
+}
+.goke-path-tag {
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.3rem 0.7rem;
+  border-radius: var(--goke-radius-pill);
+  background: var(--path-soft, var(--gk-accent-soft));
+  color: var(--path-accent, var(--gk-accent));
+}
+.goke-path-card h2 {
+  font-size: clamp(1.15rem, 2.5vw, 1.35rem);
+  line-height: 1.25;
+  margin: 0;
+  font-weight: 700;
+  color: var(--gk-text);
+}
+.goke-path-card p {
+  margin: 0;
+  flex: 1;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--gk-muted);
+}
+.goke-path-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--path-accent, var(--gk-accent));
+  min-height: 44px;
+}
+
+.goke-trust-strip {
+  margin-top: 1.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--goke-radius-pill);
+  background: var(--gk-surface-2);
+  border: 1px solid var(--gk-border);
+  font-size: 0.875rem;
+  color: var(--gk-muted);
+  text-align: center;
+  line-height: 1.45;
+}
+
+/* Sections */
+.goke-section {
+  padding: 3.25rem 0;
+}
+.goke-section-alt {
+  background: var(--gk-bg-elevated);
+}
+.goke-section-head {
+  max-width: 40rem;
+  margin-bottom: 2rem;
+}
+.goke-section-head h2 {
+  font-size: clamp(1.5rem, 3.5vw, 2.15rem);
+  line-height: 1.15;
+  margin: 0 0 0.75rem;
+  font-weight: 700;
+}
+.goke-section-head p {
+  margin: 0;
+  color: var(--gk-muted);
+  line-height: 1.55;
+  font-size: 1.05rem;
+}
+
+/* Steps */
+.goke-steps {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 800px) {
+  .goke-steps { grid-template-columns: repeat(3, 1fr); gap: 1.25rem; }
+}
+.goke-step {
+  padding: 1.25rem;
+  border-radius: var(--goke-radius);
+  background: var(--gk-surface);
+  border: 1px solid var(--gk-border);
+}
+.goke-step-num {
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--gk-accent-soft);
+  color: var(--gk-accent);
+  font-weight: 700;
+  font-size: 0.875rem;
+  margin-bottom: 0.75rem;
+}
+.goke-step h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.goke-step p {
+  margin: 0;
+  font-size: 0.925rem;
+  color: var(--gk-muted);
+  line-height: 1.5;
+}
+
+/* Pricing cards */
+.goke-price-grid {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 720px) {
+  .goke-price-grid { grid-template-columns: 1fr 1fr; }
+}
+.goke-price-card {
+  padding: 1.5rem 1.35rem;
+  border-radius: var(--goke-radius);
+  background: var(--gk-surface);
+  border: 1px solid var(--gk-border);
+}
+.goke-price-card.featured {
+  border-color: color-mix(in srgb, var(--gk-accent) 45%, var(--gk-border));
+  box-shadow: var(--goke-shadow);
+}
+.goke-price-card h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1.1rem;
+}
+.goke-price-amount {
+  font-size: 2rem;
+  font-weight: 700;
+  font-family: var(--goke-font-display);
+  margin: 0 0 0.25rem;
+  line-height: 1.1;
+}
+.goke-price-note {
+  font-size: 0.875rem;
+  color: var(--gk-muted);
+  margin: 0 0 1rem;
+}
+.goke-price-card ul {
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+.goke-price-card li {
+  position: relative;
+  padding: 0.35rem 0 0.35rem 1.35rem;
+  font-size: 0.925rem;
+  color: var(--gk-muted);
+  line-height: 1.45;
+}
+.goke-price-card li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.7rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--goke-success);
+}
+.goke-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.65rem 1.25rem;
+  border-radius: var(--goke-radius-pill);
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-decoration: none;
+  border: none;
+  cursor: pointer;
+  transition: background var(--goke-ease), transform var(--goke-ease);
+}
+.goke-btn-primary {
+  background: var(--gk-accent);
+  color: var(--gk-on-accent);
+}
+.goke-btn-primary:hover { background: var(--gk-accent-hover); }
+.goke-btn-ghost {
+  background: transparent;
+  color: var(--gk-text);
+  border: 1px solid var(--gk-border);
+}
+.goke-btn-ghost:hover { border-color: var(--gk-muted); }
+.goke-btn-block { width: 100%; }
+
+.goke-addons {
+  margin-top: 2rem;
+  padding: 1.35rem;
+  border-radius: var(--goke-radius);
+  border: 1px dashed var(--gk-border);
+  background: var(--gk-surface);
+}
+.goke-addons h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+}
+.goke-addons > p {
+  margin: 0 0 1rem;
+  color: var(--gk-muted);
+  font-size: 0.95rem;
+}
+.goke-addon-grid {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: 1fr;
+}
+@media (min-width: 560px) {
+  .goke-addon-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (min-width: 900px) {
+  .goke-addon-grid { grid-template-columns: 1fr 1fr 1fr 1fr; }
+}
+.goke-addon-chip {
+  padding: 0.75rem 0.85rem;
+  border-radius: 12px;
+  background: var(--gk-surface-2);
+  border: 1px solid var(--gk-border);
+  font-size: 0.85rem;
+}
+.goke-addon-chip strong {
+  display: block;
+  margin-bottom: 0.15rem;
+  color: var(--gk-text);
+}
+.goke-addon-chip span {
+  color: var(--gk-faint);
+}
+
+/* FAQ accordion */
+.goke-faq {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 42rem;
+}
+.goke-faq details {
+  border: 1px solid var(--gk-border);
+  border-radius: 12px;
+  background: var(--gk-surface);
+  padding: 0;
+  overflow: hidden;
+}
+.goke-faq summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 1rem 1.15rem;
+  font-weight: 600;
+  font-size: 0.975rem;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--gk-text);
+}
+.goke-faq summary::-webkit-details-marker { display: none; }
+.goke-faq summary::after {
+  content: "+";
+  font-weight: 500;
+  color: var(--gk-muted);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+.goke-faq details[open] summary::after { content: "–"; }
+.goke-faq details[open] summary {
+  border-bottom: 1px solid var(--gk-border);
+}
+.goke-faq .goke-faq-a {
+  padding: 0.9rem 1.15rem 1.15rem;
+  margin: 0;
+  color: var(--gk-muted);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+/* Who builds */
+.goke-who {
+  max-width: 40rem;
+}
+.goke-who p {
+  color: var(--gk-muted);
+  line-height: 1.55;
+  font-size: 1.05rem;
+}
+
+/* Path page chrome */
+.goke-path-page {
+  padding: 2.5rem 0 4rem;
+}
+.goke-path-page .goke-hero h1 {
+  max-width: 22ch;
+}

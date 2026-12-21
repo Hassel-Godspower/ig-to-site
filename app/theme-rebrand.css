@@ -1,0 +1,106 @@
+/* ═══════════════════════════════════════════════════════════
+   gòke Phase 1 rebrand tokens
+   Ink / Paper / Ember / Indigo — light + dark equal citizens
+   Existing --gk-* aliases kept so older components still work
+   ═══════════════════════════════════════════════════════════ */
+
+:root {
+  /* Brand primitives */
+  --goke-ink: #0B0D12;
+  --goke-paper: #F7F5F0;
+  --goke-cloud: #FFFFFF;
+  --goke-line: rgba(11, 13, 18, 0.08);
+  --goke-ember: #FF6A1F;
+  --goke-ember-hover: #e85f18;
+  --goke-indigo: #4B4EFC;
+  --goke-indigo-hover: #3f42e0;
+  --goke-success: #13A06F;
+
+  --goke-radius: 16px;
+  --goke-radius-pill: 999px;
+  --goke-shadow: 0 10px 30px rgba(11, 13, 18, 0.08);
+  --goke-ease: 200ms ease-out;
+  --goke-max: 1120px;
+
+  --goke-font-display: var(--font-bricolage), "Bricolage Grotesque", system-ui, sans-serif;
+  --goke-font-body: var(--font-inter), Inter, system-ui, sans-serif;
+}
+
+/* Dark (default / data-theme=dark) */
+html[data-theme="dark"],
+html:not([data-theme]) {
+  --gk-bg: #0B0D12;
+  --gk-bg-elevated: #12141a;
+  --gk-surface: #161920;
+  --gk-surface-2: #1c1f28;
+  --gk-border: rgba(247, 245, 240, 0.10);
+  --gk-border-strong: rgba(255, 106, 31, 0.35);
+  --gk-text: #F7F5F0;
+  --gk-muted: #a8a59c;
+  --gk-faint: #7a7870;
+  --gk-accent: #FF6A1F;
+  --gk-accent-hover: #e85f18;
+  --gk-accent-soft: rgba(255, 106, 31, 0.14);
+  --gk-success: #13A06F;
+  --gk-danger: #f87171;
+  --gk-header-bg: rgba(11, 13, 18, 0.92);
+  --gk-overlay: rgba(0, 0, 0, 0.55);
+  --gk-on-accent: #0B0D12;
+  --gk-radius: 16px;
+  --gk-radius-lg: 16px;
+  --gk-font: var(--goke-font-body);
+  --gk-font-display: var(--goke-font-display);
+  color-scheme: dark;
+}
+
+/* Light */
+html[data-theme="light"] {
+  --gk-bg: #F7F5F0;
+  --gk-bg-elevated: #FFFFFF;
+  --gk-surface: #FFFFFF;
+  --gk-surface-2: #efece5;
+  --gk-border: rgba(11, 13, 18, 0.08);
+  --gk-border-strong: rgba(75, 78, 252, 0.28);
+  --gk-text: #0B0D12;
+  --gk-muted: #4a4d57;
+  --gk-faint: #6f7280;
+  --gk-accent: #FF6A1F;
+  --gk-accent-hover: #e85f18;
+  --gk-accent-soft: rgba(255, 106, 31, 0.12);
+  --gk-success: #13A06F;
+  --gk-danger: #b91c1c;
+  --gk-header-bg: rgba(247, 245, 240, 0.94);
+  --gk-overlay: rgba(11, 13, 18, 0.45);
+  --gk-on-accent: #FFFFFF;
+  --gk-font: var(--goke-font-body);
+  --gk-font-display: var(--goke-font-display);
+  color-scheme: light;
+}
+
+/* Path accents */
+.goke-path-business {
+  --path-accent: var(--goke-ember);
+  --path-accent-hover: var(--goke-ember-hover);
+  --path-soft: rgba(255, 106, 31, 0.12);
+}
+.goke-path-professionals {
+  --path-accent: var(--goke-indigo);
+  --path-accent-hover: var(--goke-indigo-hover);
+  --path-soft: rgba(75, 78, 252, 0.12);
+}
+
+body {
+  font-family: var(--goke-font-body);
+}
+
+h1, h2, h3, .gk-logo-word, .goke-display {
+  font-family: var(--goke-font-display);
+  letter-spacing: -0.02em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
