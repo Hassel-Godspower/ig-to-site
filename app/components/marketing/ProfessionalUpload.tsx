@@ -327,15 +327,16 @@ export function ProfessionalUpload() {
           </ul>
         ) : null}
 
+        <StagedGeneration active={loading} variant="professional" />
         <button
           type="submit"
           className="gk-btn gk-btn-primary"
           disabled={loading}
           style={{ marginTop: 8, width: "100%" }}
+          aria-busy={loading}
         >
           {loading ? (
-            <StagedGeneration active={loading} variant="professional" />
-                <GeneratingIndicator
+            <GeneratingIndicator
               phrases={[
                 "Reading your profile",
                 "Structuring experience",
