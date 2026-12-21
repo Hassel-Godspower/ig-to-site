@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import GeneratingIndicator from "@/app/components/GeneratingIndicator";
+import { StagedGeneration } from "./StagedGeneration";
 
 function normalizeLinkedInUrl(input: string): string | null {
   let s = (input || "").trim().replace(/^['"]|['"]$/g, "");
@@ -126,6 +127,9 @@ export function ProfessionalUpload() {
         }}
       >
         {DESKTOP_NOTE}
+      </p>
+      <p className="goke-privacy-line" style={{ margin: "0 0 1rem", fontSize: 12, lineHeight: 1.45, color: "var(--gk-muted, #9ca3af)" }}>
+        We read your CV or LinkedIn text only to generate your portfolio pages. Files are not shared or sold. You control what is published.
       </p>
 
       <form onSubmit={onSubmit} className="gk-handle-form" noValidate>
@@ -330,7 +334,8 @@ export function ProfessionalUpload() {
           style={{ marginTop: 8, width: "100%" }}
         >
           {loading ? (
-            <GeneratingIndicator
+            <StagedGeneration active={loading} variant="professional" />
+                <GeneratingIndicator
               phrases={[
                 "Reading your profile",
                 "Structuring experience",

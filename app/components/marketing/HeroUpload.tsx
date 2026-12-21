@@ -6,6 +6,8 @@ import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import GeneratingIndicator from "@/app/components/GeneratingIndicator";
+import { NicheCombobox } from "./NicheCombobox";
+import { StagedGeneration } from "./StagedGeneration";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
@@ -113,6 +115,19 @@ export function HeroUpload() {
       >
         Design and edit best on a desktop or tablet — phone is fine for small text changes.
       </p>
+      <p
+        className="goke-privacy-line"
+        style={{
+          margin: "0 0 1rem",
+          fontSize: 12,
+          lineHeight: 1.45,
+          color: "var(--gk-muted, #9ca3af)",
+        }}
+      >
+        We use your handle or export only to generate your app pages. We do not sell
+        your data. Export files stay on the server for generation, then you control
+        what is published.
+      </p>
 
       <div className="gk-path-tabs" role="tablist" aria-label="How to start">
         <button
@@ -164,25 +179,13 @@ export function HeroUpload() {
                 />
               </div>
             </label>
-            <label className="gk-field-label">
-              Business type
-              <select
-                value={niche}
-                onChange={(e) => setNiche(e.target.value)}
-                disabled={loading}
-              >
-                {Array.from(new Set(NICHES.map((n) => n.group))).map((group) => (
-                  <optgroup key={group} label={group}>
-                    {NICHES.filter((n) => n.group === group).map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
+            <NicheCombobox
+              value={niche}
+              onChange={setNiche}
+              disabled={loading}
+            />
             {error && <p className="gk-upload-error">{error}</p>}
+            <StagedGeneration active={loading} variant="business" />
             <button
               type="submit"
               className="gk-btn gk-btn-primary gk-btn-block"
@@ -258,6 +261,7 @@ export function HeroUpload() {
               </a>
             </p>
             {error && <p className="gk-upload-error">{error}</p>}
+            <StagedGeneration active={loading} variant="business" />
             <button
               type="submit"
               className="gk-btn gk-btn-primary gk-btn-block"
