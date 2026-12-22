@@ -1,0 +1,143 @@
+/* ── Hero atmospheric background (ReVerse-style depth, gòke palette) ── */
+.goke-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.goke-hero-content {
+  position: relative;
+  z-index: 2;
+}
+.goke-hero-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 90% 70% at 15% -10%, rgba(255, 106, 31, 0.22), transparent 55%),
+    radial-gradient(ellipse 80% 60% at 95% 20%, rgba(75, 78, 252, 0.18), transparent 50%),
+    radial-gradient(ellipse 60% 50% at 50% 100%, rgba(255, 106, 31, 0.08), transparent 55%);
+}
+html[data-theme="light"] .goke-hero-bg {
+  background:
+    radial-gradient(ellipse 90% 70% at 10% -5%, rgba(255, 106, 31, 0.16), transparent 55%),
+    radial-gradient(ellipse 80% 60% at 100% 15%, rgba(75, 78, 252, 0.12), transparent 50%),
+    radial-gradient(ellipse 70% 40% at 50% 110%, rgba(255, 106, 31, 0.06), transparent 50%);
+}
+
+/* Flowing ribbon bands */
+.goke-hero-ribbon {
+  position: absolute;
+  width: 140%;
+  height: 55%;
+  left: -20%;
+  border-radius: 40% 60% 55% 45% / 45% 40% 60% 55%;
+  filter: blur(40px);
+  opacity: 0.55;
+  mix-blend-mode: screen;
+  transform-origin: center;
+  animation: goke-ribbon-drift 18s ease-in-out infinite alternate;
+}
+html[data-theme="light"] .goke-hero-ribbon {
+  mix-blend-mode: multiply;
+  opacity: 0.35;
+  filter: blur(48px);
+}
+.goke-hero-ribbon--a {
+  top: -15%;
+  background: linear-gradient(
+    115deg,
+    transparent 10%,
+    rgba(255, 106, 31, 0.55) 35%,
+    rgba(255, 140, 70, 0.35) 55%,
+    transparent 80%
+  );
+  animation-duration: 22s;
+}
+.goke-hero-ribbon--b {
+  top: 20%;
+  left: -30%;
+  background: linear-gradient(
+    160deg,
+    transparent 15%,
+    rgba(75, 78, 252, 0.5) 40%,
+    rgba(120, 100, 255, 0.28) 60%,
+    transparent 85%
+  );
+  animation-duration: 26s;
+  animation-delay: -4s;
+}
+.goke-hero-ribbon--c {
+  top: 45%;
+  left: -10%;
+  height: 40%;
+  background: linear-gradient(
+    95deg,
+    transparent 20%,
+    rgba(255, 106, 31, 0.25) 45%,
+    rgba(75, 78, 252, 0.22) 65%,
+    transparent 90%
+  );
+  animation-duration: 20s;
+  animation-delay: -8s;
+  opacity: 0.4;
+}
+
+.goke-hero-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(60px);
+  opacity: 0.45;
+  animation: goke-glow-pulse 12s ease-in-out infinite alternate;
+}
+.goke-hero-glow--ember {
+  width: min(55vw, 420px);
+  height: min(55vw, 420px);
+  top: -8%;
+  right: -8%;
+  background: radial-gradient(circle, rgba(255, 106, 31, 0.55), transparent 70%);
+}
+.goke-hero-glow--indigo {
+  width: min(50vw, 380px);
+  height: min(50vw, 380px);
+  bottom: 5%;
+  left: -12%;
+  background: radial-gradient(circle, rgba(75, 78, 252, 0.5), transparent 70%);
+  animation-delay: -3s;
+}
+
+/* Fine grain so it doesn’t feel flat digital */
+.goke-hero-noise {
+  position: absolute;
+  inset: 0;
+  opacity: 0.07;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+  mix-blend-mode: overlay;
+}
+
+@keyframes goke-ribbon-drift {
+  from { transform: translate3d(0, 0, 0) rotate(-4deg) scale(1); }
+  to   { transform: translate3d(4%, 3%, 0) rotate(3deg) scale(1.05); }
+}
+@keyframes goke-glow-pulse {
+  from { opacity: 0.3; transform: scale(1); }
+  to   { opacity: 0.55; transform: scale(1.08); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .goke-hero-ribbon,
+  .goke-hero-glow {
+    animation: none !important;
+  }
+}
+
+/* Keep path cards readable over atmosphere */
+.goke-hero .goke-path-card {
+  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--gk-surface) 88%, transparent);
+}
+html[data-theme="light"] .goke-hero .goke-path-card {
+  background: color-mix(in srgb, var(--gk-surface) 92%, transparent);
+}
