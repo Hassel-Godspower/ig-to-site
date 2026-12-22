@@ -1,9 +1,22 @@
 import Link from "next/link";
 
+/**
+ * Hero with brand atmospheric background (flowing light bands).
+ * Visual language: depth + soft motion, Ember/Indigo on Ink — not stock purple gradients.
+ */
 export function RebrandHero() {
   return (
     <section className="goke-hero" aria-labelledby="goke-hero-title">
-      <div className="goke-container">
+      <div className="goke-hero-bg" aria-hidden="true">
+        <div className="goke-hero-ribbon goke-hero-ribbon--a" />
+        <div className="goke-hero-ribbon goke-hero-ribbon--b" />
+        <div className="goke-hero-ribbon goke-hero-ribbon--c" />
+        <div className="goke-hero-glow goke-hero-glow--ember" />
+        <div className="goke-hero-glow goke-hero-glow--indigo" />
+        <div className="goke-hero-noise" />
+      </div>
+
+      <div className="goke-container goke-hero-content">
         <p className="goke-eyebrow">From social presence to a web app you own</p>
         <h1 id="goke-hero-title">
           Turn your online presence into an app people install.
