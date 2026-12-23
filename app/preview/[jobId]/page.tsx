@@ -72,6 +72,7 @@ import "@/src/goke-editor/components/booking-kits";
 import "@/src/goke-editor/data/icons";
 import "@/src/goke-editor/styles/editor.css";
 import "@/src/goke-editor/styles/editor-scroll-override.css";
+import "@/src/goke-editor/styles/editor-mobile.css";
 
 type Phase =
   | "editing"
@@ -275,7 +276,15 @@ export default function PreviewPage() {
                 background: rgba(0,0,0,0.35);
                 border-radius: 6px;
               }
+              /* Editor chrome: hide published-site bottom tabs so they don't steal taps */
+              .tabbar, .mobile-tabbar, #goke-pwa-banner {
+                display: none !important;
+              }
+              body {
+                padding-bottom: 1rem !important;
+              }
             `;
+            style.setAttribute("data-goke-editor-hide-site-tabbar", "1");
             (doc.head || html).appendChild(style);
           }
         }
@@ -330,6 +339,10 @@ export default function PreviewPage() {
       setSelectedElement(element);
       setSelectedComponent(component);
       setRightTab(component?.properties?.length ? "content" : "design");
+      // Mobile: open Edit sheet so tap-to-edit matches other site builders
+      if (typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches) {
+        setMobileSheet("right");
+      }
     });
 
     builder.on("change", () => {
@@ -922,8 +935,13 @@ export default function PreviewPage() {
     window.addEventListener("pointerup", up);
   }
 
-  const frameWidthStyle =
-    device === "desktop"
+  // On real phones, canvas is full-bleed (mobile editing). Device switch still
+  // applies on tablet/desktop for responsive checks.
+  const isNarrowViewport =
+    typeof window !== "undefined" && window.innerWidth <= 900;
+  const frameWidthStyle = isNarrowViewport
+    ? "100%"
+    : device === "desktop"
       ? `${frameWidthPx}px`
       : device === "tablet"
         ? "768px"
@@ -1236,7 +1254,7 @@ export default function PreviewPage() {
         <main className="goke-canvas-wrap" data-tour="tour-canvas" style={{ position: "relative" }}>
           <div
             className="goke-canvas-frame"
-            data-phone-chrome={device === "mobile" ? "true" : undefined}
+            data-phone-chrome={!isNarrowViewport && device === "mobile" ? "true" : undefined}
             style={{
               width: frameWidthStyle,
               maxWidth: "none",
