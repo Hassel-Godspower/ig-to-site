@@ -6,7 +6,7 @@
 :root {
   --goke-frame-width: 100%;
   --goke-mobile-nav-h: 56px;
-  --goke-sheet-h: min(52vh, 440px);
+  --goke-sheet-h: min(68vh, 560px);
 }
 
 /* Allow horizontal pan of canvas on all sizes when frame is wider */
@@ -24,7 +24,6 @@
   position: relative;
 }
 
-/* Drag handle on frame edge (desktop + mobile) */
 .goke-frame-resize {
   position: absolute;
   top: 0;
@@ -80,135 +79,140 @@
   display: none;
 }
 
+/* ── Mobile editing: full-height canvas, no crooked black band ── */
 @media (max-width: 900px) {
-  .goke-kbd-hint {
-    display: none !important;
+  :root {
+    --goke-mobile-nav-h: 56px;
+    --goke-sheet-h: min(70vh, 580px);
+  }
+
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .goke-editor {
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding-bottom: 0 !important;
+    background: #f4f4f5;
   }
 
   .goke-toolbar {
-    height: auto;
-    min-height: 48px;
+    flex-shrink: 0;
     flex-wrap: wrap;
+    gap: 6px;
     padding: 6px 8px;
+    background: #ffffff;
+    border-bottom: 1px solid #e4e4e7;
+  }
+  .goke-toolbar-left .goke-kbd-hint,
+  .goke-toolbar-center,
+  .goke-device-switch {
+    display: none !important;
+  }
+  .goke-toolbar-right {
+    margin-left: auto;
+    display: flex;
     gap: 6px;
   }
-  .goke-toolbar-left,
-  .goke-toolbar-center,
-  .goke-toolbar-right {
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .goke-toolbar button {
-    padding: 6px 8px;
+  .goke-toolbar-right button,
+  .goke-toolbar-right .goke-btn-primary {
     font-size: 12px;
+    padding: 8px 12px;
+    min-height: 40px;
   }
-  .goke-device-switch button {
-    padding: 4px 6px;
-    font-size: 11px;
+
+  .goke-page-tabs {
+    flex-shrink: 0;
+    padding: 6px 8px;
+    gap: 4px;
+    background: #fafafa;
+    border-bottom: 1px solid #e4e4e7;
   }
-  .goke-toolbar-left button:not(.goke-btn-primary) {
-    /* keep undo/redo compact */
+  .goke-page-tabs button {
+    padding: 6px 10px;
+    font-size: 12px;
   }
 
   .goke-frame-width-bar {
-    display: flex;
+    display: none !important;
   }
 
+  /* Workspace takes ALL remaining height between header and bottom nav */
   .goke-workspace {
-    flex-direction: column;
-    position: relative;
-    padding-bottom: var(--goke-mobile-nav-h);
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
   }
 
-  /* Side panels become bottom sheets */
-  .goke-left-stack,
-  .goke-properties {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: var(--goke-mobile-nav-h);
-    height: var(--goke-sheet-h);
-    max-height: 70vh;
-    width: 100% !important;
-    z-index: 50;
-    transform: translateY(110%);
-    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-    border-radius: 16px 16px 0 0;
-    border-right: none !important;
-    border-left: none !important;
-    border-top: 1px solid var(--goke-border);
-    box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.45);
-    background: var(--goke-surface);
-  }
-
-  .goke-left-stack.goke-sheet-open,
-  .goke-properties.goke-sheet-open {
-    transform: translateY(0);
-  }
-
-  .goke-panel-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    bottom: var(--goke-mobile-nav-h);
-    background: rgba(0, 0, 0, 0.45);
-    z-index: 45;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s;
-  }
-  .goke-panel-backdrop.is-visible {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
-  /* Canvas fills remaining space; pan left–right when frame is wider */
   .goke-canvas-wrap {
-    flex: 1;
-    width: 100%;
-    padding: 8px 8px 12px;
-    justify-content: flex-start;
-    align-items: flex-start;
-    overflow: auto;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    text-align: left !important;
+    background: #ffffff;
+    overflow: hidden !important;
   }
 
   .goke-canvas-frame {
-    min-height: calc(100vh - 160px);
-    min-width: min(100%, 320px);
-    margin: 0 auto;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    min-height: 100% !important;
+    margin: 0 !important;
+    display: block !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
   }
 
-  .goke-canvas {
-    min-height: calc(100vh - 160px);
+  .goke-canvas,
+  iframe.goke-canvas {
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 100% !important;
+    border: 0 !important;
+    display: block !important;
+    background: #ffffff;
   }
 
-  /* Sheet drag affordance */
-  .goke-sheet-handle {
-    display: flex;
-    justify-content: center;
-    padding: 8px 0 4px;
-    flex-shrink: 0;
+  .goke-frame-resize {
+    display: none !important;
   }
-  .goke-sheet-handle span {
-    width: 36px;
-    height: 4px;
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.2);
+
+  .goke-left-stack,
+  .goke-properties {
+    height: var(--goke-sheet-h) !important;
+    max-height: 78dvh;
   }
 
   .goke-mobile-nav {
     display: flex;
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: var(--goke-mobile-nav-h);
+    position: relative; /* in flex flow, not fixed — canvas gets real remaining height */
+    flex-shrink: 0;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    width: 100%;
+    height: calc(var(--goke-mobile-nav-h) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     z-index: 60;
-    background: #121018;
-    border-top: 1px solid rgba(167, 139, 250, 0.25);
+    background: #ffffff;
+    border-top: 1px solid #e4e4e7;
     align-items: stretch;
     justify-content: space-around;
-    padding: env(safe-area-inset-bottom, 0) 0 0;
   }
   .goke-mobile-nav button {
     flex: 1;
@@ -219,214 +223,31 @@
     gap: 2px;
     border: none;
     background: transparent;
-    color: #9ca3af;
-    font-size: 10px;
+    color: #71717a;
+    font-size: 11px;
+    font-weight: 600;
     font-family: inherit;
     cursor: pointer;
     padding: 6px 4px;
+    min-height: 48px;
   }
   .goke-mobile-nav button.active {
-    color: #c4b5fd;
-  }
-  .goke-mobile-nav button .ico {
-    font-size: 18px;
-    line-height: 1;
-  }
-
-  /* Page tabs: horizontal scroll */
-  .goke-page-tabs {
-    display: flex !important;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    gap: 6px;
-    padding: 6px 8px;
-    flex-shrink: 0;
-    border-bottom: 1px solid var(--goke-border);
-    background: var(--goke-surface);
-  }
-  .goke-page-tabs button {
-    flex-shrink: 0;
-    white-space: nowrap;
-  }
-}
-
-@media (max-width: 480px) {
-  .goke-toolbar-center .goke-device-switch button {
-    font-size: 0;
-    padding: 6px 10px;
-  }
-  .goke-toolbar-center .goke-device-switch button::first-letter {
-    font-size: 12px;
-  }
-  /* Use short labels via data attributes if present */
-  .goke-logo {
-    margin-right: 4px;
-  }
-}
-
-/* Simple editor mobile */
-.goke-simple-editor {
-  min-height: 100dvh;
-}
-@media (max-width: 900px) {
-  .goke-simple-shell {
-    flex-direction: column !important;
-  }
-  .goke-simple-aside {
-    width: 100% !important;
-    max-height: 45vh;
-    border-left: none !important;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-  }
-  .goke-simple-canvas-outer {
-    min-height: 50vh;
-    overflow: auto;
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-x pan-y;
-  }
-  .goke-simple-frame {
-    min-width: 320px;
-    width: var(--goke-frame-width, 100%);
-    margin: 0 auto;
-  }
-}
-
-/* ── Phase: mobile editing polish (390px baseline) ── */
-@media (max-width: 900px) {
-  :root {
-    --goke-mobile-nav-h: 58px;
-    --goke-sheet-h: min(68vh, 560px);
-  }
-
-  .goke-editor {
-    /* Only editor chrome + editor bottom nav — not platform app tabbar */
-    padding-bottom: calc(var(--goke-mobile-nav-h) + env(safe-area-inset-bottom, 0px));
-    min-height: 100dvh;
-    height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  /* Compact top toolbar — keep Save / Go live reachable */
-  .goke-toolbar {
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 6px 8px;
-    min-height: 0;
-  }
-  .goke-toolbar-left .goke-kbd-hint,
-  .goke-device-switch {
-    display: none !important;
-  }
-  .goke-toolbar-center {
-    display: none !important;
-  }
-  .goke-logo {
-    font-size: 14px;
-  }
-  .goke-toolbar-right {
-    margin-left: auto;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .goke-toolbar-right button,
-  .goke-toolbar-right .goke-btn-primary {
-    font-size: 12px;
-    padding: 8px 10px;
-    min-height: 40px;
-  }
-
-  /* Page tabs stay; tighter */
-  .goke-page-tabs {
-    padding: 4px 8px;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-  .goke-page-tabs button {
-    padding: 6px 10px;
-    font-size: 12px;
-  }
-
-  .goke-workspace {
-    flex: 1;
-    min-height: 0;
-    display: flex !important;
-    flex-direction: column;
-  }
-
-  /* Full-bleed canvas — no empty phone-bezel gutter */
-  .goke-canvas-wrap {
-    flex: 1 1 auto !important;
-    width: 100% !important;
-    min-height: 0 !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    text-align: left !important;
-    background: #0a0a0c;
-  }
-
-  .goke-canvas-frame {
-    width: 100% !important;
-    max-width: 100% !important;
-    min-height: 100% !important;
-    height: 100% !important;
-    margin: 0 !important;
-    display: block !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
-    border: none !important;
-  }
-
-  .goke-canvas,
-  .goke-canvas-frame iframe.goke-canvas {
-    width: 100% !important;
-    min-height: 100% !important;
-    height: 100% !important;
-    border: 0 !important;
-    display: block;
-  }
-
-  .goke-frame-resize {
-    display: none !important;
-  }
-  .goke-frame-width-bar {
-    display: none !important;
-  }
-
-  /* Bottom sheets higher so form fields fit */
-  .goke-left-stack,
-  .goke-properties {
-    height: var(--goke-sheet-h) !important;
-    max-height: 75dvh;
-  }
-
-  .goke-mobile-nav {
-    height: calc(var(--goke-mobile-nav-h) + env(safe-area-inset-bottom, 0px));
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-    background: #0f0e14;
-    border-top-color: rgba(167, 139, 250, 0.35);
-  }
-  .goke-mobile-nav button {
-    min-height: 48px;
-    font-size: 11px;
-    font-weight: 600;
+    color: #6d28d9;
   }
   .goke-mobile-nav button .ico {
     font-size: 20px;
+    line-height: 1;
+  }
+
+  .goke-panel-backdrop {
+    bottom: calc(var(--goke-mobile-nav-h) + env(safe-area-inset-bottom, 0px));
   }
 }
 
-/* Very small phones */
 @media (max-width: 390px) {
   .goke-toolbar-right button,
   .goke-toolbar-right .goke-btn-primary {
     padding: 8px 8px;
-    font-size: 11px;
-  }
-  .goke-page-tabs button {
-    padding: 6px 8px;
     font-size: 11px;
   }
 }
