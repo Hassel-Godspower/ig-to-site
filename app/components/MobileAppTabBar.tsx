@@ -15,7 +15,11 @@ export function MobileAppTabBar() {
     pathname.startsWith("/how-to-export") ||
     pathname.startsWith("/privacy") ||
     pathname.startsWith("/terms") ||
-    pathname.startsWith("/founder");
+    pathname.startsWith("/founder") ||
+    pathname.startsWith("/preview") ||
+    pathname.startsWith("/preview-simple") ||
+    pathname.startsWith("/manage") ||
+    pathname.startsWith("/dashboard");
 
   if (hide) return null;
 
