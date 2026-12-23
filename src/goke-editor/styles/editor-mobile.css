@@ -290,3 +290,143 @@
     margin: 0 auto;
   }
 }
+
+/* ── Phase: mobile editing polish (390px baseline) ── */
+@media (max-width: 900px) {
+  :root {
+    --goke-mobile-nav-h: 58px;
+    --goke-sheet-h: min(68vh, 560px);
+  }
+
+  .goke-editor {
+    /* Only editor chrome + editor bottom nav — not platform app tabbar */
+    padding-bottom: calc(var(--goke-mobile-nav-h) + env(safe-area-inset-bottom, 0px));
+    min-height: 100dvh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Compact top toolbar — keep Save / Go live reachable */
+  .goke-toolbar {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+    min-height: 0;
+  }
+  .goke-toolbar-left .goke-kbd-hint,
+  .goke-device-switch {
+    display: none !important;
+  }
+  .goke-toolbar-center {
+    display: none !important;
+  }
+  .goke-logo {
+    font-size: 14px;
+  }
+  .goke-toolbar-right {
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .goke-toolbar-right button,
+  .goke-toolbar-right .goke-btn-primary {
+    font-size: 12px;
+    padding: 8px 10px;
+    min-height: 40px;
+  }
+
+  /* Page tabs stay; tighter */
+  .goke-page-tabs {
+    padding: 4px 8px;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .goke-page-tabs button {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .goke-workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex !important;
+    flex-direction: column;
+  }
+
+  /* Full-bleed canvas — no empty phone-bezel gutter */
+  .goke-canvas-wrap {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    text-align: left !important;
+    background: #0a0a0c;
+  }
+
+  .goke-canvas-frame {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 100% !important;
+    height: 100% !important;
+    margin: 0 !important;
+    display: block !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  .goke-canvas,
+  .goke-canvas-frame iframe.goke-canvas {
+    width: 100% !important;
+    min-height: 100% !important;
+    height: 100% !important;
+    border: 0 !important;
+    display: block;
+  }
+
+  .goke-frame-resize {
+    display: none !important;
+  }
+  .goke-frame-width-bar {
+    display: none !important;
+  }
+
+  /* Bottom sheets higher so form fields fit */
+  .goke-left-stack,
+  .goke-properties {
+    height: var(--goke-sheet-h) !important;
+    max-height: 75dvh;
+  }
+
+  .goke-mobile-nav {
+    height: calc(var(--goke-mobile-nav-h) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: #0f0e14;
+    border-top-color: rgba(167, 139, 250, 0.35);
+  }
+  .goke-mobile-nav button {
+    min-height: 48px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .goke-mobile-nav button .ico {
+    font-size: 20px;
+  }
+}
+
+/* Very small phones */
+@media (max-width: 390px) {
+  .goke-toolbar-right button,
+  .goke-toolbar-right .goke-btn-primary {
+    padding: 8px 8px;
+    font-size: 11px;
+  }
+  .goke-page-tabs button {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+}

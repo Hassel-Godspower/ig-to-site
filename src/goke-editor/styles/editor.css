@@ -1079,7 +1079,7 @@
 :root {
   --goke-frame-width: 100%;
   --goke-mobile-nav-h: 56px;
-  --goke-sheet-h: min(52vh, 440px);
+  --goke-sheet-h: min(68vh, 560px);
 }
 
 /* Allow horizontal pan of canvas on all sizes when frame is wider */
@@ -1252,7 +1252,8 @@
   }
 
   .goke-canvas-frame {
-    min-height: calc(100vh - 160px);
+    min-height: 0;
+    height: 100%;
     /* Never force 100% — fixed px width from JS so user can pan L/R */
     max-width: none !important;
     width: auto;
@@ -1263,7 +1264,8 @@
   }
 
   .goke-canvas {
-    min-height: calc(100vh - 160px);
+    min-height: 0;
+    height: 100%;
   }
 
   /* Sheet drag affordance */
