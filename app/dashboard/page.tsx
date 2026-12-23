@@ -9,6 +9,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { AddonsManager } from "@/app/components/dashboard/AddonsManager";
 
 type SiteRow = {
   jobId: string;
@@ -649,26 +650,29 @@ export default function DashboardPage() {
                   </a>
                 )}
 
-                {s.canUnlockCommerce && (
-                  <button
-                    type="button"
-                    style={btnEdit}
-                    onClick={() => void unlockPro(s.jobId, "commerce")}
-                  >
-                    Unlock Commerce Pro
-                  </button>
-                )}
-
-                {s.canUnlockBooking && (
-                  <button
-                    type="button"
-                    style={btnEdit}
-                    onClick={() => void unlockPro(s.jobId, "booking")}
-                  >
-                    Unlock Booking Pro
-                  </button>
-                )}
               </div>
+
+              <AddonsManager
+                site={{
+                  jobId: s.jobId,
+                  commerceTier: s.commerceTier,
+                  bookingTier: s.bookingTier,
+                  isLive: s.isLive,
+                  hasBusinessOs: s.hasBusinessOs,
+                  businessOsUrl:
+                    s.businessOsUrl ||
+                    "/business/" +
+                      s.jobId +
+                      "?access=" +
+                      encodeURIComponent(accessToken() || ""),
+                  manageUrl: s.manageUrl,
+                  canUnlockCommerce: s.canUnlockCommerce,
+                  canUnlockBooking: s.canUnlockBooking,
+                }}
+                email={email}
+                onError={(msg) => setError(msg || null)}
+                onInfo={setInfo}
+              />
 
               <p
                 style={{

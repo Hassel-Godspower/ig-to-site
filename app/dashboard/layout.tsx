@@ -1,3 +1,4 @@
+import "../dashboard-addons.css";
 import { Suspense, type ReactNode } from "react";
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
