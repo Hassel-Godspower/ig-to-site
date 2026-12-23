@@ -112,15 +112,29 @@ function extractLinkedIn(text: string): string | undefined {
   return m?.[0];
 }
 
+/**
+ * Slice text after a section header until the next major CV heading.
+ * Treats ALL-CAPS lines (common in Word/PDF CVs) as section boundaries.
+ */
 function sectionAfter(text: string, headers: RegExp): string {
   const m = text.match(headers);
   if (!m || m.index == null) return "";
   const start = m.index + m[0].length;
   const rest = text.slice(start);
-  const next = rest.search(
-    /\n\s*(?:PROFESSIONAL\s+)?(?:SUMMARY|PROFILE|ABOUT|OBJECTIVE|EXPERIENCE|WORK\s+HISTORY|WORK\s+EXPERIENCE|EMPLOYMENT|EDUCATION|ACADEMIC|CORE\s+SKILLS|SKILLS|TECHNICAL\s+SKILLS|PROJECTS|CERTIFICATIONS|CONTACT|REFERENCES)\b/i
+
+  // Named next-section headers
+  const named = rest.search(
+    /\n\s*(?:PROFESSIONAL\s+)?(?:SUMMARY|PROFILE|ABOUT(?:\s+ME)?|OBJECTIVE|CAREER\s+OBJECTIVE|EXPERIENCE|WORK\s+HISTORY|WORK\s+EXPERIENCE|PROFESSIONAL\s+EXPERIENCE|EMPLOYMENT|CAREER\s+HISTORY|EDUCATION|ACADEMIC(?:\s+BACKGROUND)?|QUALIFICATIONS|CORE\s+SKILLS|SKILLS|TECHNICAL\s+SKILLS|CORE\s+COMPETENCIES|COMPETENCIES|EXPERTISE|PROJECTS|SELECTED\s+WORK|PORTFOLIO|CERTIFICATIONS?|LICEN[CS]ES?|LANGUAGES?|INTERESTS|CONTACT|REFERENCES)\b/i
   );
-  return (next >= 0 ? rest.slice(0, next) : rest).trim();
+
+  // ALL-CAPS heading line (3+ letters) as soft boundary — skip the first 40 chars
+  // so the current header line is not treated as "next"
+  const caps = rest.search(/\n[A-Z][A-Z0-9 \/&\-]{2,40}\n/);
+  let cut = -1;
+  if (named >= 0) cut = named;
+  if (caps >= 40 && (cut < 0 || caps < cut)) cut = caps;
+
+  return (cut >= 0 ? rest.slice(0, cut) : rest).trim();
 }
 
 /**
@@ -498,7 +512,7 @@ export function profileFromCvText(rawText: string): ProfessionalProfile {
 
   const expBlock = sectionAfter(
     text,
-    /\b(EXPERIENCE|WORK EXPERIENCE|WORK HISTORY|EMPLOYMENT|PROFESSIONAL EXPERIENCE|CAREER\s+HISTORY)\b/i
+    /\b(EXPERIENCE|WORK\s+EXPERIENCE|WORK\s+HISTORY|EMPLOYMENT|PROFESSIONAL\s+EXPERIENCE|CAREER\s+HISTORY|RELEVANT\s+EXPERIENCE|EMPLOYMENT\s+HISTORY)\b/i
   );
   const eduBlock = sectionAfter(
     text,
