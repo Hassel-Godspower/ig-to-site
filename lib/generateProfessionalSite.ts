@@ -21,6 +21,12 @@ import {
   type ProfessionalTheme,
   type ProLayoutMode,
 } from "./professionalThemes";
+import {
+  buildSitePwaFiles,
+  sitePwaCss,
+  sitePwaHeadTags,
+  sitePwaRuntimeJs,
+} from "./sitePwa";
 
 export type ProfessionalSiteFiles = Record<string, string>;
 
@@ -695,6 +701,13 @@ function pageShell(
   opts: { description?: string; active: string; phone?: string }
 ): string {
   const fonts = googleFontsLink(t);
+  const pwaHead = sitePwaHeadTags({
+    name,
+    shortName: name,
+    description: opts.description || name,
+    themeColor: t.accent || t.ink || "#0B0D12",
+    backgroundColor: t.ink || "#0B0D12",
+  });
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -705,6 +718,7 @@ function pageShell(
   <meta property="og:title" content="${E(title)} | ${E(name)}" />
   <meta property="og:description" content="${E(opts.description || name)}" />
   ${fonts ? `<link rel="stylesheet" href="${E(fonts)}" />` : ""}
+  ${pwaHead}
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body data-goke-layout="${E(layout)}" data-wa=" ${E(opts.phone || "")}">
@@ -726,9 +740,15 @@ function pageShell(
   <footer class="site-footer" data-goke="container" data-section-name="Footer">
     <div class="inner">
       <p data-goke="text">© ${new Date().getFullYear()} ${E(name)}</p>
-      <p data-goke="text">Built by me</p>
+      <p data-goke="text">Built with gòke</p>
     </div>
   </footer>
+  <nav class="tabbar mobile-tabbar" aria-label="Mobile">
+    <a href="index.html"${opts.active === "index.html" ? ' aria-current="page"' : ""}>Home</a>
+    <a href="about.html"${opts.active === "about.html" ? ' aria-current="page"' : ""}>About</a>
+    <a href="projects.html"${opts.active === "projects.html" ? ' aria-current="page"' : ""}>Work</a>
+    <a href="contact.html"${opts.active === "contact.html" ? ' aria-current="page"' : ""}>Contact</a>
+  </nav>
   <script src="script.js" defer></script>
 </body>
 </html>`;
@@ -877,8 +897,19 @@ export function generateProfessionalSiteFiles(
     }
   }
 
-  pages["styles.css"] = shellCss(theme);
-  pages["script.js"] = scriptJs();
+  pages["styles.css"] = shellCss(theme) + "\n" + sitePwaCss();
+  pages["script.js"] = sitePwaRuntimeJs() + "\n" + scriptJs();
+  Object.assign(
+    pages,
+    buildSitePwaFiles({
+      name: enriched.fullName || "Professional",
+      shortName: (enriched.fullName || "Pro").split(" ")[0],
+      description: enriched.headline || enriched.fullName || "Portfolio",
+      themeColor: theme.accent,
+      backgroundColor: theme.ink,
+      logoUrl: enriched.photoUrl,
+    })
+  );
   pages["profile.json"] = JSON.stringify(enriched, null, 2);
   pages["resume.json"] = JSON.stringify(
     professionalToJsonResume(enriched),

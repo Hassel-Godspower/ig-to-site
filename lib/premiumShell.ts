@@ -18,6 +18,12 @@ import {
 import type { CatalogItem, CatalogSeed } from "./extractCatalog";
 import { COMMERCE_BOOKING_RUNTIME, ensureCommerceRuntime } from "./staticCommerceRuntime";
 import { catalogFromTitles, isShoppableFamily, modeForFamily } from "./extractCatalog";
+import {
+  buildSitePwaFiles,
+  sitePwaCss,
+  sitePwaHeadTags,
+  sitePwaRuntimeJs,
+} from "./sitePwa";
 /**
  * Deterministic premium shell (craft: ifitnessng.pages.dev).
  */
@@ -454,15 +460,17 @@ h1,h2,h3{
 }
 
 export function shellJs(): string {
-  return `document.addEventListener("DOMContentLoaded",()=>{document.querySelectorAll("[data-year]").forEach(el=>{el.textContent=String(new Date().getFullYear())});const header=document.querySelector(".site-header");if(header){const s=()=>header.classList.toggle("is-scrolled",window.scrollY>16);s();window.addEventListener("scroll",s,{passive:true})}const toggle=document.querySelector(".nav-toggle"),mobile=document.getElementById("mobileNav");if(toggle&&mobile){toggle.addEventListener("click",()=>{const o=mobile.classList.contains("is-open");if(o){mobile.classList.remove("is-open");mobile.setAttribute("hidden","");toggle.setAttribute("aria-expanded","false")}else{mobile.classList.add("is-open");mobile.removeAttribute("hidden");toggle.setAttribute("aria-expanded","true")}});mobile.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>{if(window.innerWidth<900){mobile.classList.remove("is-open");mobile.setAttribute("hidden","");toggle.setAttribute("aria-expanded","false")}}))}const reveals=document.querySelectorAll(".reveal");if("IntersectionObserver" in window){const io=new IntersectionObserver((ents,obs)=>{ents.forEach(e=>{if(e.isIntersecting){e.target.classList.add("is-visible");obs.unobserve(e.target)}})},{threshold:.12});reveals.forEach(el=>io.observe(el))}else reveals.forEach(el=>el.classList.add("is-visible"));const form=document.getElementById("contact-form");if(form){form.addEventListener("submit",e=>{e.preventDefault();const fd=new FormData(form);const lines=[];["name","email","message"].forEach(k=>{const v=fd.get(k);if(v)lines.push(k[0].toUpperCase()+k.slice(1)+": "+v)});const text=lines.join("\\n")||"Hello";const num=String(document.body.getAttribute("data-wa")||"").replace(/\\D/g,"");if(!num){alert("Thanks.");return}window.open("https://wa.me/"+num+"?text="+encodeURIComponent(text),"_blank","noopener")})}});`;
+  return sitePwaRuntimeJs() + `
+document.addEventListener("DOMContentLoaded",()=>{document.querySelectorAll("[data-year]").forEach(el=>{el.textContent=String(new Date().getFullYear())});const header=document.querySelector(".site-header");if(header){const s=()=>header.classList.toggle("is-scrolled",window.scrollY>16);s();window.addEventListener("scroll",s,{passive:true})}const toggle=document.querySelector(".nav-toggle"),mobile=document.getElementById("mobileNav");if(toggle&&mobile){toggle.addEventListener("click",()=>{const o=mobile.classList.contains("is-open");if(o){mobile.classList.remove("is-open");mobile.setAttribute("hidden","");toggle.setAttribute("aria-expanded","false")}else{mobile.classList.add("is-open");mobile.removeAttribute("hidden");toggle.setAttribute("aria-expanded","true")}});mobile.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>{if(window.innerWidth<900){mobile.classList.remove("is-open");mobile.setAttribute("hidden","");toggle.setAttribute("aria-expanded","false")}}))}const reveals=document.querySelectorAll(".reveal");if("IntersectionObserver" in window){const io=new IntersectionObserver((ents,obs)=>{ents.forEach(e=>{if(e.isIntersecting){e.target.classList.add("is-visible");obs.unobserve(e.target)}})},{threshold:.12});reveals.forEach(el=>io.observe(el))}else reveals.forEach(el=>el.classList.add("is-visible"));const form=document.getElementById("contact-form");if(form){form.addEventListener("submit",e=>{e.preventDefault();const fd=new FormData(form);const lines=[];["name","email","message"].forEach(k=>{const v=fd.get(k);if(v)lines.push(k[0].toUpperCase()+k.slice(1)+": "+v)});const text=lines.join("\\n")||"Hello";const num=String(document.body.getAttribute("data-wa")||"").replace(/\\D/g,"");if(!num){alert("Thanks.");return}window.open("https://wa.me/"+num+"?text="+encodeURIComponent(text),"_blank","noopener")})}});`;
 }
 
-function head(title: string, desc: string, fontsHref?: string) {
+function head(title: string, desc: string, fontsHref?: string, pwaHead?: string) {
   const fonts = fontsHref || "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap";
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>${E(title)}</title><meta name="description" content="${E(desc)}"/><meta property="og:title" content="${E(title)}"/><meta property="og:description" content="${E(desc)}"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="${fonts}" rel="stylesheet"/>
+${pwaHead || ""}
 <link rel="stylesheet" href="styles.css"/><script src="script.js" defer></script></head>`;
 }
 function chrome(c: ShellContent, cur: string) {
@@ -485,7 +493,15 @@ function chrome(c: ShellContent, cur: string) {
 <div class="footer-col"><h4>Explore</h4>${c.nav.map((n) => `<a href="${n.href}">${E(n.label)}</a>`).join("")}</div>
 <div class="footer-col"><h4>Contact</h4><a href="contact.html">${E(c.primaryCta)}</a></div></div>
 <div class="footer-bottom"><span>© <span data-year></span> ${E(c.brand)}</span><span>Built with gòke</span></div></footer>`;
-  const tabbar = `<nav class="mobile-tabbar" aria-label="Mobile"><a href="index.html"${cur === "index.html" ? ' aria-current="page"' : ""}>Home</a><a href="services.html"${cur === "services.html" ? ' aria-current="page"' : ""}>Services</a><a href="gallery.html"${cur === "gallery.html" ? ' aria-current="page"' : ""}>Gallery</a><a href="contact.html"${cur === "contact.html" ? ' aria-current="page"' : ""}>Contact</a></nav>`;
+  const tabItems = (c.nav?.length ? c.nav : [
+    { href: "index.html", label: "Home" },
+    { href: "services.html", label: "Services" },
+    { href: "gallery.html", label: "Gallery" },
+    { href: "contact.html", label: "Contact" },
+  ]).slice(0, 4);
+  const tabbar = `<nav class="tabbar mobile-tabbar" aria-label="Mobile">${tabItems
+    .map((n) => `<a href="${n.href}"${n.href === cur ? ' aria-current="page"' : ""}>${E(n.label)}</a>`)
+    .join("")}</nav>`;
   return { header, footer, tabbar };
 }
 
@@ -638,16 +654,16 @@ export function renderShellSite(
     .slice(0, 6)
     .map(
       (g) =>
-        `<figure data-goke="container"><img src="\( {E(g.src)}" alt=" \){E(g.alt)}" loading="lazy" data-goke="image"/></figure>`
+        `<figure data-goke="container"><img src="${E(g.src)}" alt="${E(g.alt)}" loading="lazy" data-goke="image"/></figure>`
     )
     .join("");
 
   const pageShell = (file: string, title: string, body: string) => {
     const x = chrome(content, file);
-    return `${head(title + " · " + content.brand, desc, content.theme.googleFontsHref)}<body data-wa="${E(content.waNumber)}" data-goke-cart-mode="${E(content.cartMode || "commerce")}"> ${x.header}<main><section class="page-top"><div class="section-inner"><h1 data-goke="heading">${E(title)}</h1><p data-goke="text"> ${E(content.lead)}</p></div></section> ${body}</main> ${x.footer}${x.tabbar}</body></html>`;
+    return `${head(title + " · " + content.brand, desc, content.theme.googleFontsHref, pwaHead)}<body data-wa="${E(content.waNumber)}" data-goke-cart-mode="${E(content.cartMode || "commerce")}"> ${x.header}<main><section class="page-top"><div class="section-inner"><h1 data-goke="heading">${E(title)}</h1><p data-goke="text"> ${E(content.lead)}</p></div></section> ${body}</main> ${x.footer}${x.tabbar}</body></html>`;
   };
 
-  const aboutBody = `<section class="section" data-goke="section" data-section-name="about"><div class="section-inner split"><div class="split-media"><img src="${E(content.aboutImage)}" alt="" data-goke="image"/></div><div class="split-copy"><h2 data-goke="heading"> ${E(content.aboutTitle)}</h2>\( {aboutPs}<ul class="list-check"> ${aboutLi}</ul></div></div></section>`;
+  const aboutBody = `<section class="section" data-goke="section" data-section-name="about"><div class="section-inner split"><div class="split-media"><img src="${E(content.aboutImage)}" alt="" data-goke="image"/></div><div class="split-copy"><h2 data-goke="heading"> ${E(content.aboutTitle)}</h2>${aboutPs}<ul class="list-check"> ${aboutLi}</ul></div></div></section>`;
 
   const servicesBody = assembleServicesBody(plan, content);
 
@@ -692,10 +708,20 @@ export function renderShellSite(
     .join("")}</div></div></section>`;
 
   const files: Record<string, string> = {};
+  const pwaInput = {
+    name: content.brand,
+    shortName: content.brand,
+    description: content.lead || content.kicker,
+    themeColor: content.theme.accent || content.theme.ink,
+    backgroundColor: content.theme.ink,
+    logoUrl: content.logoUrl,
+  };
+  const pwaHead = sitePwaHeadTags(pwaInput);
+  Object.assign(files, buildSitePwaFiles(pwaInput));
 
   const indexMain = assembleHomeMain(content.plan, content);
   files["index.html"] =
-    `${head(content.brand + " — " + content.kicker, desc, content.theme.googleFontsHref)}<body data-wa=" ${E(content.waNumber)}" data-goke-cart-mode=" ${E(content.cartMode || "commerce")}"> ${ch.header}<main>${indexMain}</main> ${ch.footer}${ch.tabbar}</body></html>`;
+    `${head(content.brand + " — " + content.kicker, desc, content.theme.googleFontsHref, pwaHead)}<body data-wa=" ${E(content.waNumber)}" data-goke-cart-mode=" ${E(content.cartMode || "commerce")}"> ${ch.header}<main>${indexMain}</main> ${ch.footer}${ch.tabbar}</body></html>`;
 
   const pages: FamilyPage[] = family.pages;
   for (const p of pages) {
@@ -758,7 +784,9 @@ export function renderShellSite(
     "\n" +
     BOOKING_CART_CSS +
     "\n" +
-    AURELIA_CART_CSS;
+    AURELIA_CART_CSS +
+    "\n" +
+    sitePwaCss();
 
   const productsBoot = content.products?.length
     ? productsScriptTag(content.products)
